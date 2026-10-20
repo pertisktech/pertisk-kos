@@ -1,12 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { Icon } from '../components/Icons'
 import PageHeader from '../components/PageHeader'
 import Modal from '../components/Modal'
 import { useConfirm } from '../components/Confirm'
 import { defaultTemplateYaml } from '../utils/machineConfig'
+import { lazyWithRetry } from '../utils/lazyRetry'
 
-const YamlEditor = lazy(() => import('../components/YamlEditor'))
+const YamlEditor = lazyWithRetry(() => import('../components/YamlEditor'))
 
 const DEFAULT_FORM = {
   name: '',

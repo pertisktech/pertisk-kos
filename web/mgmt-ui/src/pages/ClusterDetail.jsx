@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, getToken } from '../api'
 import { defaultMachineConfigYaml } from '../utils/machineConfig'
@@ -24,8 +24,9 @@ import { formatDateTime } from '../utils/datetime'
 import { jobDurationLabel, jobKindLabel, jobStatusLabel } from '../utils/jobs'
 import UsageBar from '../components/UsageBar'
 import TabBar from '../components/TabBar'
+import { lazyWithRetry } from '../utils/lazyRetry'
 
-const YamlEditor = lazy(() => import('../components/YamlEditor'))
+const YamlEditor = lazyWithRetry(() => import('../components/YamlEditor'))
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'dashboard' },

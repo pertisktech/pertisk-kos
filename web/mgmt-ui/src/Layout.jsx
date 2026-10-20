@@ -83,18 +83,27 @@ export default function Layout() {
   const openCmd = useCallback(() => setCmdOpen(true), [])
   const closeCmd = useCallback(() => setCmdOpen(false), [])
 
+  const authed = !!getToken()
+
   useEffect(() => {
-    if (!getToken()) {
-      nav('/login')
-      return
+    if (!authed) {
+      nav('/login', { replace: true })
+      return undefined
     }
+    let cancel = false
     api('/auth/me')
       .then((u) => {
+        if (cancel) return
         if (u?.provider) setAuthProvider(u.provider)
         setUser(u)
       })
-      .catch(() => nav('/login'))
-  }, [nav])
+      .catch(() => {
+        if (!cancel) nav('/login', { replace: true })
+      })
+    return () => {
+      cancel = true
+    }
+  }, [nav, authed])
 
   useEffect(() => {
     function onKey(e) {
@@ -168,6 +177,8 @@ export default function Layout() {
     ...section,
     items: section.items.filter((n) => !n.adminOnly || user?.role === 'admin'),
   })).filter((section) => section.items.length > 0)
+
+  if (!authed) return null
 
   return (
     <div className="shell">

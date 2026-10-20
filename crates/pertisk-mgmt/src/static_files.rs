@@ -22,8 +22,21 @@ pub async fn static_handler(uri: Uri) -> impl IntoResponse {
         return serve(path);
     }
 
-    // SPA fallback
+    // A missing hashed chunk must not come back as index.html. The browser
+    // then refuses it ("Expected a JavaScript module but got text/html").
+    if !spa_fallback(path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
     serve("index.html")
+}
+
+/// App routes are hash URLs. Only extensionless paths fall back to the shell.
+fn spa_fallback(path: &str) -> bool {
+    if path.starts_with("assets/") || path.starts_with("api/") {
+        return false;
+    }
+    !path.rsplit('/').next().unwrap_or(path).contains('.')
 }
 
 fn serve(path: &str) -> Response {
@@ -35,6 +48,7 @@ fn serve(path: &str) -> Response {
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, mime)
+                .header(header::CACHE_CONTROL, cache_control(path))
                 .body(Body::from(content.data.to_vec()))
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
@@ -51,8 +65,30 @@ code{background:#0c0d18;padding:0.2em 0.4em;border-radius:4px}</style></head>
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-cache")
                 .body(Body::from(html))
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
+    }
+}
+
+fn cache_control(path: &str) -> &'static str {
+    if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spa_fallback;
+
+    #[test]
+    fn hashed_assets_are_not_html() {
+        assert!(!spa_fallback("assets/YamlEditor-BDF6muir.js"));
+        assert!(!spa_fallback("assets/index-E6ECWGBT.js"));
+        assert!(!spa_fallback("favicon.svg"));
+        assert!(spa_fallback("clusters/1"));
     }
 }

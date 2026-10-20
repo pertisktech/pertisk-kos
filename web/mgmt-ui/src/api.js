@@ -54,8 +54,28 @@ export function clearAuthProvider() {
   localStorage.removeItem(AUTH_PROVIDER_KEY)
 }
 
+/** Unix `exp` from a JWT, or null when the token has no readable expiry. */
+function tokenExpiry(token) {
+  try {
+    const part = token.split('.')[1]
+    if (!part) return null
+    const padded = part.replace(/-/g, '+').replace(/_/g, '/')
+    const json = JSON.parse(atob(padded))
+    return typeof json.exp === 'number' ? json.exp : null
+  } catch {
+    return null
+  }
+}
+
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY)
+  const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY)
+  if (!token) return null
+  const exp = tokenExpiry(token)
+  if (exp != null && exp * 1000 <= Date.now()) {
+    clearToken()
+    return null
+  }
+  return token
 }
 
 /**
