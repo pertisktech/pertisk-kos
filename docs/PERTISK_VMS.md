@@ -8,7 +8,7 @@ Production install and **SSH matrix**: [DEPLOY.md](./DEPLOY.md).
 
 - pertiskd HTTP **:7480** or HTTPS **:7443** (lab often uses a self-signed cert).
 - Linux host with **QEMU + OVMF** (the pertisk-vms Linux default — required for KOS UEFI cloud images).
-- Storage backend `replica` (or `rbd` when Ceph is configured).
+- Storage backend `replica` (local files on this node; a guest on that disk does not restart elsewhere) or `rbd` (one Ceph image, shared, required for HA restart). Aliases: `local` → `replica`, `ceph` → `rbd`. `rbd` is offered only when `GET /v1/host` reports `rbd: true` (the `rbd` CLI is on the host). Host default replica count is 1.
 - Network name or Linux bridge (lab default `vmbr0`).
 - Tools on the mgmt host: `curl`, `jq`.
 
@@ -24,7 +24,7 @@ Guest image: virtio disk/NIC — the existing Pertisk cloud qcow2 works. **amd64
 | Username | `token_id` | `admin` |
 | Password | `token_secret_enc` | from `/etc/pertisk/admin` |
 | Node | `node` | `n1` (cluster member `name`) |
-| Storage | `storage` | `replica` |
+| Storage | `storage` | `replica` or `rbd` |
 | Network | `bridge` | `vmbr0` |
 | Kind | `kind` | `pertisk-vms` |
 
@@ -67,8 +67,8 @@ LAB_SUBNET=10.1.1.0/24 ./scripts/pertisk-vms-lab-up.sh --skip-build --cp-vmid 21
 Upload flow:
 
 1. Login `POST /v1/login` → Bearer token.
-2. `--import-only` streams the qcow2 to `POST /v1/volumes/import?name=kos-cloud-{arch}-{hash12}&format=qcow2` (content fingerprint per image; CP 50G and worker 75G keep separate templates. Use `--force-import` to replace the same hash).
-3. Clone the template volume per node, grow the clone with `POST /v1/volumes/{id}/resize` to the role size (CP 50 GiB / worker 75 GiB by default — ARM cloud qcow2 is only a few hundred MiB). `qemu-img` must be on the pertisk-vms host (`apt install qemu-utils`). Then `POST /v1/vms` with **`autostart: true`** (power on after a pertiskd reboot; `autostart_order` = VMID so CPs start first), attach disk + NIC (create a bridged network on `vmbr0` if missing), then start.
+2. `--import-only` streams the qcow2 to `POST /v1/volumes/import?name=kos-cloud-{arch}-{hash12}&format=qcow2&backend={replica|rbd}` (content fingerprint per image; an `rbd` import uses `…-{hash12}-rbd` so it is not cloned from a local template. CP 50G and worker 75G keep separate templates. Use `--force-import` to replace the same hash).
+3. Clone the template volume per node, grow the clone with `POST /v1/volumes/{id}/resize` to the role size (CP 50 GiB / worker 75 GiB by default — ARM cloud qcow2 is only a few hundred MiB). `qemu-img` must be on the pertisk-vms host (`apt install qemu-utils`); an `rbd` disk also needs the `rbd` CLI so import, clone, and resize hit Ceph. Then `POST /v1/vms` with **`autostart: true`** (power on after a pertiskd reboot; `autostart_order` = VMID so CPs start first). `ha` is true only for `rbd`. Attach disk + NIC (create a bridged network on `vmbr0` if missing). A static-IP PERTISK-NET disk uses the same backend, then start.
 
 Guests on a bridged LAN use **DHCP** unless mgmt auto-assigns `PERTISK_VMS_STATIC_IPS` (then a **PERTISK-NET** extra disk pins the address — same as Proxmox). Auto-detect skips every IP already in KOS node inventory **and** every address the hypervisors still have on a VM (Nutanix IPAM / pertisk-vms NIC / Proxmox ipconfig), including powered-off guests, so a new cluster cannot collide when those VMs start again. The subnet scan also skips addresses that answer on the wire.
 

@@ -521,7 +521,7 @@ export default function ProviderWizard({ open, mode = 'create', provider = null,
                   : form.kind === 'nutanix'
                     ? 'Run Test on the last step to discover storage containers.'
                     : form.kind === 'pertisk-vms'
-                      ? 'replica is the default pool; rbd appears when Ceph is configured on the host.'
+                      ? 'replica keeps the disk on this node. rbd is Ceph and is required for the guest to restart on another node. rbd is listed when the host has the rbd CLI.'
                       : 'Run Test on the last step to discover storages that support images.'}
               </p>
             </div>

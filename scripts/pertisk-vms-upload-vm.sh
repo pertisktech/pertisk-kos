@@ -42,7 +42,7 @@ Options:
   --cores N         vCPUs (default 2)
   --disk-gb N       grow cloned volume to N GiB
   --network NAME    pertisk-vms network name or bridge (default vmbr0)
-  --storage NAME    replica | rbd
+  --storage NAME    replica | rbd (local and ceph are aliases)
   --no-start        do not start after create
   --import-only     upload template volume only (fingerprinted; skips if hash matches)
   --force-import    re-import template even when fingerprint matches
@@ -75,6 +75,12 @@ done
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { echo "error: $*" >&2; exit 1; }
+
+case "$(printf '%s' "$STORAGE" | tr '[:upper:]' '[:lower:]')" in
+  replica|local) STORAGE=replica ;;
+  rbd|ceph) STORAGE=rbd ;;
+  *) die "storage must be replica or rbd (got ${STORAGE})" ;;
+esac
 
 [[ -n "${PERTISK_VMS_URL:-}" ]] || die "PERTISK_VMS_URL unset"
 [[ -n "${PERTISK_VMS_USER:-}" ]] || die "PERTISK_VMS_USER unset"
@@ -164,6 +170,10 @@ elif [[ "$disk_base" == *amd64* ]]; then
 fi
 DISK_HASH="$(qcow2_fingerprint "$DISK")"
 tmpl_name="kos-cloud-${ARCH_SUFFIX}-${DISK_HASH}"
+# A local template must not be cloned onto Ceph. Keep a separate name.
+if [[ "$STORAGE" == "rbd" ]]; then
+  tmpl_name="${tmpl_name}-rbd"
+fi
 legacy_tmpl_name="kos-cloud-${ARCH_SUFFIX}"
 
 find_volume_id() {
@@ -195,9 +205,10 @@ ensure_template() {
     log "delete legacy template ${legacy_tmpl_name} id=${legacy}"
     api DELETE "/v1/volumes/${legacy}" >/dev/null 2>&1 || true
   fi
-  log "import template ${tmpl_name} from ${DISK}"
-  local resp
-  resp="$("${CURL[@]}" -X POST "${BASE}/v1/volumes/import?name=$(printf '%s' "$tmpl_name" | jq -sRr @uri)&format=qcow2" \
+  log "import template ${tmpl_name} from ${DISK} backend=${STORAGE}"
+  local resp backend
+  backend="$(printf '%s' "$STORAGE" | jq -sRr @uri)"
+  resp="$("${CURL[@]}" -X POST "${BASE}/v1/volumes/import?name=$(printf '%s' "$tmpl_name" | jq -sRr @uri)&format=qcow2&backend=${backend}" \
     -H "$(auth)" -H 'Accept: application/json' \
     --data-binary @"${DISK}")" || die "volume import failed"
   echo "$resp" | jq -r '.id // empty'
@@ -284,15 +295,17 @@ if [[ -n "$DISK_GB" ]]; then
     -d "$(jq -n --argjson n "$bytes" '{size_bytes:$n}')" >/dev/null
   got="$(api GET "/v1/volumes/${VOL_ID}" | jq -r '.size_bytes // 0')"
   if ! jq -ne --argjson got "$got" --argjson want "$bytes" '$got >= $want' >/dev/null; then
-    die "resize ${vol_name} did not take effect (size_bytes=${got}, want ${bytes}). Install qemu-img on the pertisk-vms host (qcow2 grow requires it)."
+    die "resize ${vol_name} did not take effect (size_bytes=${got}, want ${bytes}). Install qemu-img on the pertisk-vms host; rbd also needs the rbd CLI."
   fi
 fi
 
-log "create VM ${NAME} id=${VMID} cores=${CORES} memory=${MEMORY} autostart=true"
+ha=false
+[[ "$STORAGE" == "rbd" ]] && ha=true
+log "create VM ${NAME} id=${VMID} cores=${CORES} memory=${MEMORY} autostart=true ha=${ha}"
 api POST /v1/vms -H 'Content-Type: application/json' -d "$(jq -n \
   --argjson id "$VMID" --arg name "$NAME" --argjson cpus "$CORES" --argjson mem "$MEMORY" \
-  --argjson order "$VMID" \
-  '{id:$id, name:$name, vcpus:$cpus, memory_mib:$mem, ha:true, autostart:true, autostart_order:$order}')" >/dev/null
+  --argjson order "$VMID" --argjson ha "$ha" \
+  '{id:$id, name:$name, vcpus:$cpus, memory_mib:$mem, ha:$ha, autostart:true, autostart_order:$order}')" >/dev/null
 
 api POST "/v1/vms/${VMID}/disks" -H 'Content-Type: application/json' \
   -d "$(jq -n --arg id "$VOL_ID" '{volume_id:$id}')" >/dev/null
@@ -347,7 +360,7 @@ PY
   else
     log "attach netcfg ${netcfg_name} static=${cidr} gw=${gw}"
   fi
-  NC_ID="$("${CURL[@]}" -X POST "${BASE}/v1/volumes/import?name=$(printf '%s' "$netcfg_name" | jq -sRr @uri)&format=raw" \
+  NC_ID="$("${CURL[@]}" -X POST "${BASE}/v1/volumes/import?name=$(printf '%s' "$netcfg_name" | jq -sRr @uri)&format=raw&backend=$(printf '%s' "$STORAGE" | jq -sRr @uri)" \
     -H "$(auth)" -H 'Accept: application/json' \
     --data-binary @"${raw}" | jq -r '.id // empty')"
   rm -f "$raw"

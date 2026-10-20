@@ -636,10 +636,6 @@ fn cluster_members_as_nodes(cluster: &Value) -> Vec<ProxmoxNode> {
 }
 
 fn storage_rows_from_host(host: &Value) -> Vec<ProxmoxStorage> {
-    let backend = host
-        .get("storage_backend")
-        .and_then(|v| v.as_str())
-        .unwrap_or("replica");
     let rbd = host.get("rbd").and_then(|v| v.as_bool()).unwrap_or(false);
     let mut rows = vec![ProxmoxStorage {
         storage: "replica".into(),
@@ -650,7 +646,7 @@ fn storage_rows_from_host(host: &Value) -> Vec<ProxmoxStorage> {
         avail: None,
         total: None,
     }];
-    if rbd || backend == "rbd" {
+    if rbd {
         rows.push(ProxmoxStorage {
             storage: "rbd".into(),
             type_: Some("rbd".into()),
@@ -662,6 +658,15 @@ fn storage_rows_from_host(host: &Value) -> Vec<ProxmoxStorage> {
         });
     }
     rows
+}
+
+/// `local` is the on-node replica pool. `ceph` is the shared RBD pool.
+fn canonical_storage(name: &str) -> Option<&'static str> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "replica" | "local" => Some("replica"),
+        "rbd" | "ceph" => Some("rbd"),
+        _ => None,
+    }
 }
 
 /// Parse `GET /v1/metrics` live sample (or a named node) into used / avail / total disk bytes.
@@ -736,8 +741,17 @@ fn apply_live_metrics(cap: &mut HypervisorCapacity, metrics: &Value, node: &str)
 fn validate_storage(host: &Value, node: &str, storage: &str) -> StorageValidation {
     let rows = storage_rows_from_host(host);
     let available: Vec<String> = rows.iter().map(|s| s.storage.clone()).collect();
-    let found = rows.iter().find(|s| s.storage.eq_ignore_ascii_case(storage));
+    let want = canonical_storage(storage);
+    let found = want.and_then(|id| rows.iter().find(|s| s.storage == id));
     if let Some(found) = found {
+        let message = match found.storage.as_str() {
+            "rbd" => {
+                "storage `rbd` ok — Ceph image, shared so the guest can restart on another node"
+                    .to_string()
+            }
+            _ => "storage `replica` ok — local files on this node; the guest does not restart elsewhere"
+                .to_string(),
+        };
         StorageValidation {
             ok: true,
             storage: found.storage.clone(),
@@ -746,7 +760,20 @@ fn validate_storage(host: &Value, node: &str, storage: &str) -> StorageValidatio
             content: found.content.clone(),
             active: true,
             enabled: true,
-            message: format!("storage `{storage}` ok"),
+            message,
+            available,
+        }
+    } else if want == Some("rbd") {
+        StorageValidation {
+            ok: false,
+            storage: storage.to_string(),
+            node: node.to_string(),
+            type_: None,
+            content: None,
+            active: false,
+            enabled: false,
+            message: "storage `rbd` needs the rbd CLI and a Ceph pool on this host — available: replica"
+                .into(),
             available,
         }
     } else {
@@ -916,6 +943,23 @@ mod tests {
         assert!(v.ok);
         let bad = validate_storage(&host, "n1", "local-lvm");
         assert!(!bad.ok);
+        let local = validate_storage(&host, "n1", "local");
+        assert!(local.ok);
+        assert_eq!(local.storage, "replica");
+        let ceph = validate_storage(&host, "n1", "ceph");
+        assert!(ceph.ok);
+        assert_eq!(ceph.storage, "rbd");
+    }
+
+    #[test]
+    fn storage_rows_omit_rbd_without_cli() {
+        let host = serde_json::json!({"storage_backend": "rbd", "rbd": false});
+        let rows = storage_rows_from_host(&host);
+        assert!(rows.iter().any(|s| s.storage == "replica"));
+        assert!(!rows.iter().any(|s| s.storage == "rbd"));
+        let bad = validate_storage(&host, "n1", "rbd");
+        assert!(!bad.ok);
+        assert!(bad.message.contains("rbd CLI"));
     }
 
     #[test]
