@@ -624,4 +624,14 @@ Inter-|   Receive                                                |  Transmit
         assert!(body.contains("pertisk_load1 0.5"));
         assert!(body.contains("pertisk_host_info{hostname=\"node-1\"} 1"));
     }
+
+    #[test]
+    fn parser_edges() {
+        let mem = parse_meminfo("MemTotal: 1000 kB\nMemFree: 10 kB\nBuffers: 1 kB\nCached: 2 kB\nWeird: x\n");
+        assert!(mem.available > 0);
+        let cpus = parse_stat("cpu  1 2\ncpux 1 2\n", 0.0);
+        assert!(!cpus.is_empty());
+        assert!(parse_diskstats("8 0\n").is_empty());
+        assert_eq!(sanitize_label("a\"b\\c\nd"), "a_b_c_d");
+    }
 }

@@ -384,4 +384,28 @@ mod tests {
         let etcd = fs::read_to_string(dir.path().join("etcd.yaml")).unwrap();
         assert!(etcd.contains("registry.k8s.io/etcd:3.5.16-0"));
     }
+
+    #[test]
+    fn version_without_v_prefix_and_missing_manifest() {
+        let dir = tempdir().unwrap();
+        write_static_pods(
+            dir.path(),
+            &StaticPodParams {
+                advertise_ip: "10.1.1.10",
+                hostname: "lab-cp-1",
+                kubernetes_version: "1.36.3",
+                etcd_image: "registry.k8s.io/etcd:3.5.16-0",
+                service_cidr: "10.96.0.0/12",
+                pod_subnet: "10.244.0.0/16",
+                pki_host_path: "/etc/kubernetes/pki",
+                etcd_initial_cluster: "lab-cp-1=https://10.1.1.10:2380",
+                etcd_initial_cluster_state: "new",
+            },
+        )
+        .unwrap();
+        let api = fs::read_to_string(dir.path().join("kube-apiserver.yaml")).unwrap();
+        assert!(api.contains("registry.k8s.io/kube-apiserver:v1.36.3"));
+        fs::remove_file(dir.path().join("kube-scheduler.yaml")).unwrap();
+        assert_eq!(bump_control_plane_images(dir.path(), "1.36.4").unwrap(), 2);
+    }
 }

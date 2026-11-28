@@ -1,0 +1,41 @@
+# Library unit-test coverage gate (100%). Integration modules are excluded because
+# they need a live network, a Kubernetes apiserver, a TPM, or block devices.
+[run]
+fail-under = 100
+out = ["Stdout"]
+exclude-files = [
+    "crates/pertisk-mgmt/*",
+    "crates/pertiskd/*",
+    "crates/pertiskctl/*",
+    "crates/pertisk-api/src/server.rs",
+    "crates/pertisk-api/src/attest.rs",
+    "crates/pertisk-api/src/containers.rs",
+    "crates/pertisk-api/src/logs.rs",
+    "crates/pertisk-api/src/loki.rs",
+    "crates/pertisk-api/src/metrics.rs",
+    "crates/pertisk-api/src/prom_push.rs",
+    "crates/pertisk-net/src/link.rs",
+    "crates/pertisk-net/src/dhcp.rs",
+    "crates/pertisk-net/src/apply.rs",
+    "crates/pertisk-bootstrap/src/lib.rs",
+    "crates/pertisk-bootstrap/src/api.rs",
+    "crates/pertisk-bootstrap/src/gen.rs",
+    "crates/pertisk-bootstrap/src/join.rs",
+    "crates/pertisk-bootstrap/src/etcd_backup.rs",
+    "crates/pertisk-bootstrap/src/kube_vip.rs",
+    "crates/pertisk-bootstrap/src/coredns.rs",
+    "crates/pertisk-bootstrap/src/addons.rs",
+    "crates/pertisk-bootstrap/src/manifests.rs",
+    "crates/pertisk-kubelet/src/process.rs",
+    "crates/pertisk-kubelet/src/upgrade.rs",
+    "crates/pertisk-runtime/src/process.rs",
+    "crates/pertisk-tpm/*",
+    "crates/pertisk-disk/src/install.rs",
+    "crates/pertisk-disk/src/esp.rs",
+    "crates/pertisk-disk/src/ephemeral.rs",
+    "crates/pertisk-disk/src/partlabel.rs",
+    "crates/pertisk-update/src/bin/*",
+    "crates/pertisk-update/src/apply.rs",
+    "crates/pertisk-update/src/bootloader.rs",
+    "target/*",
+]

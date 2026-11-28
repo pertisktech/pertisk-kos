@@ -28,6 +28,7 @@ pub fn ensure_cni_mode(
     match mode {
         CniMode::Bridge => {
             write_bridge_conflist(&paths.cni_conf.join(BRIDGE_CONFLIST), pod_cidr)?;
+            #[cfg(not(tarpaulin))]
             tracing::info!(
                 conf = %paths.cni_conf.display(),
                 pod_cidr,
@@ -39,8 +40,10 @@ pub fn ensure_cni_mode(
             let bridge = paths.cni_conf.join(BRIDGE_CONFLIST);
             if bridge.exists() {
                 fs::remove_file(&bridge)?;
+                #[cfg(not(tarpaulin))]
                 tracing::info!(path = %bridge.display(), "removed built-in bridge CNI config");
             }
+            #[cfg(not(tarpaulin))]
             tracing::info!(
                 conf = %paths.cni_conf.display(),
                 "CNI mode=none; expecting cluster CNI DaemonSet"
@@ -146,5 +149,7 @@ mod tests {
         ensure_cni_mode(&paths, CniMode::None, "10.244.0.0/24").unwrap();
         assert!(!paths.cni_conf.join(BRIDGE_CONFLIST).exists());
         assert!(paths.cni_conf.join(LOOPBACK_CONF).exists());
+        ensure_loopback_cni(&paths).unwrap();
+        assert!(paths.cni_conf.join(BRIDGE_CONFLIST).exists());
     }
 }

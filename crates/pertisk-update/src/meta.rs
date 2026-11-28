@@ -118,5 +118,8 @@ mod tests {
         let loaded = BootMeta::load(dir.path()).unwrap();
         assert_eq!(loaded.next, BootSlot::B);
         assert_eq!(loaded.pending_version.as_deref(), Some("0.2.0"));
+        assert_eq!(BootSlot::B.other(), BootSlot::A);
+        assert_eq!(BootSlot::A.other(), BootSlot::B);
+        assert_eq!(BootSlot::B.as_str(), "B");
     }
 }

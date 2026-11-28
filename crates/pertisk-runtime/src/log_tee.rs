@@ -50,3 +50,47 @@ pub fn ensure_var_log() {
 pub fn path_str(path: &Path) -> &str {
     path.to_str().unwrap_or("")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[test]
+    fn log_path_and_path_str() {
+        assert!(containerd_log_path().ends_with("containerd.log"));
+        assert_eq!(path_str(Path::new("/tmp/x")), "/tmp/x");
+        ensure_var_log();
+    }
+
+    #[test]
+    fn tee_writes_stderr_and_notifies_sink() {
+        let dir = std::env::temp_dir().join(format!("pertisk-runtime-tee-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("nested").join("containerd.log");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink_seen = Arc::clone(&seen);
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg("echo hello-runtime-tee >&2")
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        spawn_stderr_tee(
+            stderr,
+            log.clone(),
+            "containerd",
+            Some(Arc::new(move |line| sink_seen.lock().unwrap().push(line.to_string()))),
+        );
+        let _ = child.wait();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline && !log.is_file() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(text.contains("hello-runtime-tee"), "{text}");
+        assert!(seen.lock().unwrap().iter().any(|l| l.contains("hello-runtime-tee")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

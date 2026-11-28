@@ -166,5 +166,53 @@ mod tests {
         assert!(out.contains("pertisk_api_requests_total{method=\"Health\"}"));
         assert!(out.contains("pertisk_api_request_duration_seconds_sum"));
         assert!(out.contains("pertisk_api_request_duration_seconds_count"));
+        record("a\"b\\c\nd", Duration::from_millis(1));
+        let mut quoted = String::new();
+        snapshot().render_prometheus(&mut quoted);
+        assert!(quoted.contains("a_b_c_d"));
+        let empty = ApiMetricsSnapshot {
+            by_method: HashMap::new(),
+            duration_sum_seconds: 0.0,
+            duration_count: 0,
+        };
+        let mut blank = String::new();
+        empty.render_prometheus(&mut blank);
+        assert!(blank.contains("method=\"\""));
+    }
+
+    #[derive(Clone)]
+    struct OkSvc;
+
+    impl Service<Request<()>> for OkSvc {
+        type Response = http::Response<String>;
+        type Error = std::convert::Infallible;
+        type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, req: Request<()>) -> Self::Future {
+            std::future::ready(Ok(http::Response::new(req.uri().path().to_string())))
+        }
+    }
+
+    #[test]
+    fn layer_records_the_rpc() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let mut svc = ApiMetricsLayer.layer(OkSvc);
+            std::future::poll_fn(|cx| svc.poll_ready(cx)).await.unwrap();
+            let req = Request::builder()
+                .uri("/pertisk.machine.v1alpha1.MachineService/Health")
+                .body(())
+                .unwrap();
+            let res = svc.call(req).await.unwrap();
+            assert!(res.body().contains("Health"));
+        });
+        assert!(snapshot().by_method.contains_key("Health"));
     }
 }

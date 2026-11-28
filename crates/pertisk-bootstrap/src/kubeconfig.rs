@@ -265,5 +265,14 @@ current-context: pertisk
         let out = rewrite_kubeconfig_server(src, "https://10.0.0.9:6443");
         assert!(out.contains("server: https://10.0.0.9:6443\n"));
         assert_eq!(kubeconfig_server_host(&out).as_deref(), Some("10.0.0.9"));
+        assert_eq!(
+            kubeconfig_server_host("    server: https://[2001:db8::1]:6443\n").as_deref(),
+            Some("2001:db8::1")
+        );
+        assert!(kubeconfig_server_host("clusters: []\n").is_none());
+        assert_eq!(sanitize_context_name("  "), "pertisk");
+        assert_eq!(sanitize_context_name("lab/a"), "lab-a");
+        assert_eq!(sanitize_kubeconfig(""), "");
+        assert_eq!(sanitize_kubeconfig("current-context: pertisk\"\n"), "current-context: pertisk\n");
     }
 }

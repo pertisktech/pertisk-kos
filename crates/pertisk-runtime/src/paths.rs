@@ -44,3 +44,23 @@ impl RuntimePaths {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_and_prefixed_paths() {
+        let paths = RuntimePaths::default();
+        assert!(paths.socket.ends_with("containerd.sock"));
+        let dir = std::env::temp_dir().join(format!("pertisk-runtime-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let prefixed = RuntimePaths::with_prefix(&dir);
+        assert!(prefixed.config.starts_with(&dir));
+        prefixed.ensure_dirs().unwrap();
+        assert!(prefixed.root.is_dir());
+        assert!(prefixed.state.is_dir());
+        assert!(prefixed.config.parent().unwrap().is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

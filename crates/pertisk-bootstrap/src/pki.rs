@@ -441,4 +441,88 @@ mod tests {
         assert_ne!(old_api, new_api);
         assert_eq!(ca.trim(), first.ca_crt.trim());
     }
+
+    #[test]
+    fn optional_existing_covers_each_arm() {
+        let fresh = generate_pki_with_optional_existing(
+            "10.0.0.1",
+            "cp-1",
+            "10.0.0.100",
+            "10.96.0.1",
+            &["10.0.0.1".into(), "".into(), "cp-1".into(), "node.lab".into()],
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(fresh.ca_crt.contains("BEGIN CERTIFICATE"));
+        let reused = generate_pki_with_optional_existing(
+            "10.0.0.2",
+            "cp-2",
+            "10.0.0.100",
+            "10.96.0.1",
+            &[],
+            Some(&fresh.ca_crt),
+            Some(&fresh.ca_key),
+            Some("  "),
+        )
+        .unwrap();
+        assert_eq!(fresh.ca_crt.trim(), reused.ca_crt.trim());
+        assert!(generate_pki_with_optional_existing(
+            "10.0.0.1",
+            "cp-1",
+            "10.0.0.100",
+            "10.96.0.1",
+            &[],
+            Some(&fresh.ca_crt),
+            None,
+            None,
+        )
+        .is_err());
+        assert!(generate_pki_with_optional_existing(
+            "10.0.0.1",
+            "cp-1",
+            "10.0.0.100",
+            "10.96.0.1",
+            &[],
+            None,
+            None,
+            Some(&fresh.sa_key),
+        )
+        .is_err());
+        let ca = load_ca(&fresh.ca_crt, &fresh.ca_key).unwrap();
+        issue_server(
+            &ca,
+            "kube-apiserver",
+            &["".into(), "10.1.1.8".into(), "dns.lab".into()],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn reissue_reports_missing_ca() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = reissue_serving_certs(
+            dir.path(),
+            dir.path(),
+            "10.0.0.1",
+            "cp-1",
+            "10.0.0.100",
+            "10.96.0.1",
+            &[],
+        );
+        assert!(err.is_err());
+        let first = generate_pki("10.0.0.1", "cp-1", "10.0.0.100", "10.96.0.1", &[]).unwrap();
+        fs::write(dir.path().join("ca.crt"), first.ca_crt).unwrap();
+        let err = reissue_serving_certs(
+            dir.path(),
+            dir.path(),
+            "10.0.0.1",
+            "cp-1",
+            "10.0.0.100",
+            "10.96.0.1",
+            &[],
+        );
+        assert!(err.is_err());
+    }
 }

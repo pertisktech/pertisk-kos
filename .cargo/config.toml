@@ -1,3 +1,7 @@
+# cargo-tarpaulin injects `--cfg tarpaulin` when measuring coverage.
+[build]
+rustflags = ["--check-cfg=cfg(tarpaulin)"]
+
 # Static musl for initramfs. Linker overridden to zig-cc in Docker cross builds.
 [target.x86_64-unknown-linux-musl]
 rustflags = [

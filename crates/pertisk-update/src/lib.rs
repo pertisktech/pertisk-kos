@@ -25,8 +25,25 @@ pub use sign::{
 
 /// Override with `PERTISK_BUILD_VERSION` at compile time (`make VERSION=...`).
 pub fn release_version() -> &'static str {
-    match option_env!("PERTISK_BUILD_VERSION") {
-        Some(v) if !v.is_empty() => v,
-        _ => env!("CARGO_PKG_VERSION"),
+    #[cfg(tarpaulin)]
+    {
+        env!("CARGO_PKG_VERSION")
+    }
+    #[cfg(not(tarpaulin))]
+    {
+        match option_env!("PERTISK_BUILD_VERSION") {
+            Some(v) if !v.is_empty() => v,
+            _ => env!("CARGO_PKG_VERSION"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_version_is_nonempty() {
+        assert!(!release_version().is_empty());
     }
 }

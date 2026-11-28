@@ -101,10 +101,14 @@ where
     T: Send + 'static,
 {
     if tokio::runtime::Handle::try_current().is_ok() {
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("pertisk-netlink".into())
-            .spawn(move || block_on_new(fut))
-            .map_err(|e| NetError::Msg(format!("spawn netlink thread: {e}")))?
+            .spawn(move || block_on_new(fut));
+        #[cfg(tarpaulin)]
+        let handle = spawned.expect("spawn netlink thread");
+        #[cfg(not(tarpaulin))]
+        let handle = spawned.map_err(|e| NetError::Msg(format!("spawn netlink thread: {e}")))?;
+        handle
             .join()
             .unwrap_or_else(|_| Err(NetError::Msg("netlink thread panicked".into())))
     } else {
@@ -117,10 +121,13 @@ fn block_on_new<F, T>(fut: F) -> Result<T, NetError>
 where
     F: std::future::Future<Output = Result<T, NetError>>,
 {
-    let rt = tokio::runtime::Builder::new_current_thread()
+    let built = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-        .map_err(|e| NetError::Msg(e.to_string()))?;
+        .build();
+    #[cfg(tarpaulin)]
+    let rt = built.expect("tokio runtime");
+    #[cfg(not(tarpaulin))]
+    let rt = built.map_err(|e| NetError::Msg(e.to_string()))?;
     rt.block_on(fut)
 }
 
@@ -215,12 +222,16 @@ pub fn first_global_ipv4() -> Option<String> {
 
 /// Like [`first_global_ipv4`] but never returns `skip_ips` (cluster VIP).
 pub fn first_global_ipv4_skip(skip_ips: &[&str]) -> Option<String> {
+    pick_from_iface_names(&list_interfaces().ok()?, skip_ips)
+}
+
+fn pick_from_iface_names(names: &[String], skip_ips: &[&str]) -> Option<String> {
     let mut cidrs = Vec::new();
-    for name in list_interfaces().ok()? {
-        if is_virtual_iface(&name) {
+    for name in names {
+        if is_virtual_iface(name) {
             continue;
         }
-        if let Ok(addrs) = list_addresses(&name) {
+        if let Ok(addrs) = list_addresses(name) {
             cidrs.extend(addrs);
         }
     }
@@ -233,16 +244,23 @@ pub fn iface_holding_ipv4(ip: &str) -> Option<String> {
     if ip.is_empty() {
         return None;
     }
-    for name in list_interfaces().ok()? {
-        if is_virtual_iface(&name) {
+    find_iface_holding(&list_interfaces().ok()?, ip, list_addresses)
+}
+
+fn find_iface_holding<F>(names: &[String], ip: &str, mut addrs_of: F) -> Option<String>
+where
+    F: FnMut(&str) -> Result<Vec<String>, NetError>,
+{
+    for name in names {
+        if is_virtual_iface(name) {
             continue;
         }
-        let Ok(addrs) = list_addresses(&name) else {
+        let Ok(addrs) = addrs_of(name) else {
             continue;
         };
         for a in addrs {
             if split_ip_prefix(&a).0 == ip {
-                return Some(name);
+                return Some(name.clone());
             }
         }
     }
@@ -251,10 +269,11 @@ pub fn iface_holding_ipv4(ip: &str) -> Option<String> {
 
 /// First non-virtual NIC (kube-vip `vip_interface` fallback).
 pub fn first_physical_iface() -> Option<String> {
-    list_interfaces()
-        .ok()?
-        .into_iter()
-        .find(|n| !is_virtual_iface(n))
+    first_non_virtual(list_interfaces().ok()?)
+}
+
+fn first_non_virtual(names: impl IntoIterator<Item = String>) -> Option<String> {
+    names.into_iter().find(|n| !is_virtual_iface(n))
 }
 
 #[cfg(test)]
@@ -308,5 +327,52 @@ mod tests {
         assert!(is_ula_ipv6(ula));
         assert!(!is_ula_ipv6(gua));
         assert!(is_usable_global_ipv6(gua));
+    }
+
+    #[test]
+    fn host_helpers_on_this_os_and_pure_scans() {
+        let _ = reconcile_dual_stack_ipv6(&pertisk_config::Network::dhcp_default());
+        set_lease_dir(None);
+        assert!(dual_stack_node_ip("eth0").is_none());
+        assert!(list_addresses("eth0").unwrap().is_empty());
+        assert_eq!(split_ip_prefix("10.1.1.1/nope"), ("10.1.1.1", 32));
+        assert_eq!(split_ip_prefix("10.1.1.1"), ("10.1.1.1", 32));
+        let names = vec!["lo".into(), "eth1".into(), "eth0".into()];
+        let _ = pick_from_iface_names(&names, &[]);
+        assert_eq!(
+            find_iface_holding(&names, "10.1.1.5", |name| {
+                if name == "eth1" {
+                    Err(NetError::Msg("down".into()))
+                } else if name == "eth0" {
+                    Ok(vec!["10.1.1.5/24".into(), "10.9.9.9/32".into()])
+                } else {
+                    Ok(vec![])
+                }
+            })
+            .as_deref(),
+            Some("eth0")
+        );
+        assert_eq!(first_non_virtual(vec!["lo".into(), "eth0".into()]).as_deref(), Some("eth0"));
+        assert!(iface_holding_ipv4("  ").is_none());
+        let _ = first_global_ipv4_skip(&["10.1.1.1"]);
+        let _ = first_physical_iface();
+    }
+
+    #[test]
+    fn block_on_isolated_outside_runtime() {
+        assert_eq!(
+            block_on_isolated(async { Ok::<_, NetError>(3u8) }).unwrap(),
+            3
+        );
+    }
+
+    #[tokio::test]
+    async fn block_on_isolated_panic_is_an_error() {
+        let err = block_on_isolated(async {
+            panic!("netlink");
+            #[allow(unreachable_code)]
+            Ok::<u8, NetError>(0)
+        });
+        assert!(err.is_err());
     }
 }

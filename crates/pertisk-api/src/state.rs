@@ -94,3 +94,27 @@ pub type SharedState = Arc<Mutex<NodeState>>;
 pub fn shared(state_root: PathBuf, trust_public_key: PathBuf) -> SharedState {
     Arc::new(Mutex::new(NodeState::new(state_root, trust_public_key)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_status_and_bind() {
+        let mut state = NodeState::new(PathBuf::from("/state"), PathBuf::from("/trust.pub"));
+        assert_eq!(state.message, "booting");
+        state.set_runtime_status("running", "running", 1, 2);
+        assert!(state.ready);
+        assert!(state.message.contains("containerd=running"));
+        state.power = PowerAction::Reboot;
+        state.set_runtime_status("running", "stopped", 1, 0);
+        assert!(!state.ready);
+        state.bind_state(PathBuf::from("/mnt/state"), PathBuf::from("/mnt/trust.pub"));
+        assert!(state.state_mounted);
+        assert_eq!(state.config_path, PathBuf::from("/mnt/state/config.yaml"));
+        state.set_message("ok");
+        assert_eq!(state.message, "ok");
+        let shared = shared(PathBuf::from("/state"), PathBuf::from("/trust.pub"));
+        assert_eq!(shared.lock().unwrap().message, "booting");
+    }
+}

@@ -95,5 +95,7 @@ mod tests {
         ] {
             assert_eq!(PartitionRole::from_partlabel(role.partlabel()), Some(role));
         }
+        assert!(PartitionRole::from_partlabel("NOPE").is_none());
+        assert_eq!(MountPaths::default(), MountPaths::standard());
     }
 }

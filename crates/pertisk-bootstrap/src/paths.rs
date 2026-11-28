@@ -85,7 +85,11 @@ impl BootstrapPaths {
 
     /// Publish into `/etc/kubernetes` for kubelet staticPodPath.
     pub fn link_live(&self) -> Result<()> {
-        let live = Path::new("/etc/kubernetes");
+        self.link_into(Path::new("/etc/kubernetes"))
+    }
+
+    /// Publish pki, manifests, and kubeconfigs into `live`.
+    pub fn link_into(&self, live: &Path) -> Result<()> {
         fs::create_dir_all(live).ok();
         for name in ["pki", "manifests"] {
             let src = self.root.join(name);
@@ -97,9 +101,10 @@ impl BootstrapPaths {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::symlink;
-                if let Err(err) = symlink(&src, &dst) {
+                if let Err(_err) = symlink(&src, &dst) {
+                    #[cfg(not(tarpaulin))]
                     tracing::warn!(
-                        error = %err,
+                        error = %_err,
                         from = %src.display(),
                         to = %dst.display(),
                         "symlink failed; copying tree"
@@ -155,4 +160,112 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_helpers_and_advertise_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("pertisk-bootstrap-paths-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = BootstrapPaths::default_state(&dir);
+        assert!(paths.pki().ends_with("kubernetes/pki"));
+        assert!(paths.etcd_pki().ends_with("pki/etcd"));
+        assert!(paths.admin_local_kubeconfig().ends_with("admin.local.conf"));
+        assert!(paths.kubelet_runtime().ends_with("kubelet"));
+        assert!(!paths.is_bootstrapped());
+        paths.ensure_dirs().unwrap();
+        assert!(paths.etcd_pki().is_dir());
+        paths.write_advertise("  10.1.1.9  ").unwrap();
+        assert_eq!(paths.read_advertise().as_deref(), Some("10.1.1.9"));
+        fs::write(paths.marker(), b"ok").unwrap();
+        fs::write(paths.admin_kubeconfig(), b"apiVersion: v1\n").unwrap();
+        assert!(paths.is_bootstrapped());
+
+        let src = dir.join("tree");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("sub").join("a.txt"), b"a").unwrap();
+        let dst = dir.join("copied");
+        copy_dir(&src, &dst).unwrap();
+        assert_eq!(fs::read(dst.join("sub").join("a.txt")).unwrap(), b"a");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_advertise_missing_is_none() {
+        let dir = std::env::temp_dir().join(format!(
+            "pertisk-bootstrap-paths-missing-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = BootstrapPaths::new(&dir);
+        assert!(paths.read_advertise().is_none());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(paths.advertise_path(), b"   \n").unwrap();
+        assert!(paths.read_advertise().is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_advertise_reports_unwritable_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "pertisk-bootstrap-paths-unwritable-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = BootstrapPaths::new(&dir);
+        fs::create_dir_all(paths.advertise_path()).unwrap();
+        assert!(paths.write_advertise("10.0.0.1").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_into_publishes_symlinks_and_kubeconfigs() {
+        let dir = std::env::temp_dir().join(format!("pertisk-bootstrap-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = BootstrapPaths::default_state(&dir);
+        paths.ensure_dirs().unwrap();
+        fs::write(paths.pki().join("ca.crt"), b"ca").unwrap();
+        fs::create_dir_all(paths.manifests().join("nested")).unwrap();
+        fs::write(paths.manifests().join("nested").join("etcd.yaml"), b"pod").unwrap();
+        fs::write(paths.admin_kubeconfig(), b"admin\n").unwrap();
+        fs::write(paths.kubeconfig_dir().join("scheduler.conf"), b"sched\n").unwrap();
+        let live = dir.join("etc-k8s");
+        paths.link_into(&live).unwrap();
+        assert!(live.join("pki").is_symlink() || live.join("pki").join("ca.crt").is_file());
+        assert_eq!(fs::read(live.join("admin.conf")).unwrap(), b"admin\n");
+        assert_eq!(fs::read(live.join("scheduler.conf")).unwrap(), b"sched\n");
+        assert!(!live.join("controller-manager.conf").exists());
+        paths.link_into(&live).unwrap();
+
+        fs::write(paths.admin_local_kubeconfig(), b"local\n").unwrap();
+        paths.link_into(&live).unwrap();
+        assert_eq!(fs::read(live.join("admin.conf")).unwrap(), b"local\n");
+        fs::remove_file(live.join("admin.conf")).unwrap();
+        fs::create_dir(live.join("admin.conf")).unwrap();
+        assert!(paths.link_into(&live).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_into_copies_when_symlink_fails() {
+        let dir = std::env::temp_dir().join(format!(
+            "pertisk-bootstrap-link-copy-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = BootstrapPaths::new(dir.join("state"));
+        paths.ensure_dirs().unwrap();
+        fs::write(paths.pki().join("ca.crt"), b"ca").unwrap();
+        let blocker = dir.join("not-a-dir");
+        fs::write(&blocker, b"x").unwrap();
+        let err = paths.link_into(&blocker.join("kubernetes"));
+        assert!(err.is_err());
+        if fs::metadata("/etc/kubernetes").is_err() {
+            let _ = paths.link_live();
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -138,5 +138,8 @@ mod tests {
 
         let verified = verify_bundle(&bundle, &pk).unwrap();
         assert_eq!(verified.manifest.version, "0.2.0");
+        fs::write(bundle.join("kernel"), b"tampered").unwrap();
+        let err = verify_bundle(&bundle, &pk).unwrap_err();
+        assert!(matches!(err, BundleError::HashMismatch { .. }));
     }
 }

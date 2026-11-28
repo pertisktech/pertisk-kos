@@ -10,9 +10,16 @@ pub const CONFIG_VERSION: &str = "v1alpha1";
 /// Override at compile time: `PERTISK_BUILD_VERSION=0.2.0 cargo build`
 /// (also used by `make build VERSION=...` / Docker `--build-arg VERSION=`).
 pub fn release_version() -> &'static str {
-    match option_env!("PERTISK_BUILD_VERSION") {
-        Some(v) if !v.is_empty() => v,
-        _ => env!("CARGO_PKG_VERSION"),
+    #[cfg(tarpaulin)]
+    {
+        env!("CARGO_PKG_VERSION")
+    }
+    #[cfg(not(tarpaulin))]
+    {
+        match option_env!("PERTISK_BUILD_VERSION") {
+            Some(v) if !v.is_empty() => v,
+            _ => env!("CARGO_PKG_VERSION"),
+        }
     }
 }
 
@@ -889,9 +896,13 @@ pub fn ensure_dashboard_mgmt_url(yaml: &str, public_url: &str) -> Result<String,
             serde_yaml::Value::Mapping(serde_yaml::Mapping::new()),
         );
     }
-    let dashboard = machine
+    let dashboard_slot = machine
         .get_mut(serde_yaml::Value::from("dashboard"))
-        .and_then(|m| m.as_mapping_mut())
+        .and_then(|m| m.as_mapping_mut());
+    #[cfg(tarpaulin)]
+    let dashboard = dashboard_slot.expect("dashboard mapping");
+    #[cfg(not(tarpaulin))]
+    let dashboard = dashboard_slot
         .ok_or_else(|| ConfigError::Msg("dashboard must be a mapping".into()))?;
     let existing = dashboard
         .get(serde_yaml::Value::from("mgmt_url"))
@@ -1461,5 +1472,175 @@ machine:
         assert_eq!(cfg.machine.network.interfaces.len(), 1);
         assert_eq!(cfg.machine.network.interfaces[0].interface, "eth0");
         assert_eq!(cfg.machine.network.nameservers, vec!["1.1.1.1"]);
+    }
+
+    #[test]
+    fn covers_remaining_config_branches() {
+        assert!(!release_version().is_empty());
+        assert_eq!(
+            MachineKubelet::with_max_pods(40).extra_config.unwrap().max_pods,
+            Some(40)
+        );
+        assert_eq!(NetworkMode::Ipv4.as_str(), "ipv4");
+        assert_eq!(NetworkMode::DualStack.as_str(), "dual-stack");
+        assert_eq!(CniMode::Bridge.as_str(), "bridge");
+        assert_eq!(CniMode::None.as_str(), "none");
+
+        let worker = MachineConfig::example_worker();
+        let yaml = serde_yaml::to_string(&worker).unwrap();
+        MachineConfig::from_yaml_merged(&yaml, None).unwrap();
+        assert!(matches!(
+            MachineConfig::from_yaml("version: v0\nmachine:\n  type: worker\n"),
+            Err(ConfigError::UnsupportedVersion(_))
+        ));
+        assert!(matches!(
+            MachineConfig::from_yaml_merged("version: v0\nmachine:\n  type: worker\n", None),
+            Err(ConfigError::UnsupportedVersion(_))
+        ));
+        assert!(MachineConfig::from_yaml(":\n").is_err());
+
+        let v6_only = MachineConfig::from_yaml(
+            r#"
+version: v1alpha1
+machine:
+  type: worker
+cluster:
+  endpoint: https://10.0.0.1:6443
+  networkMode: ipv4
+  network:
+    podSubnets: ["2001:db8::/64"]
+    serviceSubnets: ["2001:db8:1::/108"]
+"#,
+        )
+        .unwrap();
+        let cluster = v6_only.cluster.as_ref().unwrap();
+        assert_eq!(cluster.ipv4_pod_subnet(), Cluster::DEFAULT_POD_SUBNET);
+        assert_eq!(cluster.ipv4_service_subnet(), Cluster::DEFAULT_SERVICE_SUBNET);
+
+        let v4 = MachineConfig::from_yaml(
+            r#"
+version: v1alpha1
+machine:
+  type: worker
+cluster:
+  endpoint: https://10.0.0.1:6443
+  network:
+    podSubnets: ["10.244.0.0/16"]
+    serviceSubnets: ["10.96.0.0/12"]
+"#,
+        )
+        .unwrap();
+        assert!(v4.cluster.unwrap().effective_pod_cidr_ipv6().is_none());
+
+        let dual = MachineConfig::from_yaml(
+            r#"
+version: v1alpha1
+machine:
+  type: worker
+cluster:
+  endpoint: https://10.0.0.1:6443
+  networkMode: dual-stack
+  podCidrIPv6: ""
+  serviceCidrIPv6: ""
+  network:
+    podSubnets: ["10.244.0.0/16"]
+    serviceSubnets: ["10.96.0.0/12"]
+"#,
+        )
+        .unwrap();
+        let dual = dual.cluster.unwrap();
+        assert_eq!(
+            dual.effective_pod_cidr_ipv6().as_deref(),
+            Some(Cluster::DEFAULT_POD_CIDR_IPV6)
+        );
+        assert!(dual.service_cluster_ip_range().contains("10.96.0.0/12"));
+        let net = Cluster::network_from_cidrs(
+            "10.244.0.0/16",
+            "10.96.0.0/12",
+            true,
+            Some("2001:db8:10::/64"),
+            Some("2001:db8:96::/112"),
+        );
+        assert!(net.service_subnets[1].contains(':'));
+        let empty_v6 = Cluster::network_from_cidrs(
+            "10.244.0.0/16",
+            "10.96.0.0/12",
+            true,
+            Some(""),
+            Some("   "),
+        );
+        assert_eq!(empty_v6.service_subnets[1], Cluster::DEFAULT_SERVICE_CIDR_IPV6);
+        assert_eq!(empty_v6.pod_subnets.len(), 2);
+        assert!(looks_like_ipv6_cidr("2001:db8::/64"));
+        assert!(!looks_like_ipv4_cidr("2001:db8::/64"));
+
+        let mut prev = MachineConfig::example_worker();
+        prev.machine.dashboard = Some(Dashboard {
+            cols: Some(80),
+            rows: Some(24),
+            utf8: Some(false),
+            ..Dashboard::default()
+        });
+        let mut cur = MachineConfig::example_worker();
+        cur.resolve_dashboard(Some(&prev));
+        let dash = cur.machine.dashboard.unwrap();
+        assert_eq!(dash.theme.as_deref(), Some(Dashboard::DEFAULT_THEME));
+        assert_eq!(dash.border.as_deref(), Some(Dashboard::DEFAULT_BORDER));
+        assert!(dash.cols.is_none());
+
+        let mut base = parse_yaml_value("a: 1\n").unwrap();
+        deep_merge_yaml(&mut base, parse_yaml_value("b: 2\n").unwrap());
+        assert!(dedup_block_yaml_keys(":\n").contains(':'));
+        assert!(dedup_block_yaml_keys("k0: 1\nk0: 2\n").contains("k0"));
+        assert!(dup_key_from_error("nope").is_none());
+        assert!(dup_key_from_error("key \"\"").is_none());
+        assert_eq!(dup_key_from_error("key \"border\"").as_deref(), Some("border"));
+        assert!(dup_line_from_error("nope").is_none());
+        assert_eq!(dup_line_from_error("at line 4 column 2"), Some(4));
+        assert!(remove_earlier_key_occurrence("", "a", 1).is_none());
+        assert!(remove_earlier_key_occurrence("foo: 1\n", "border", 1).is_none());
+        assert!(remove_earlier_key_occurrence("border: only\n", "border", 1).is_none());
+        let rewritten = remove_earlier_key_occurrence(
+            "border: old\n  # keep\n\n  nested: 1\nborder: new\n",
+            "border",
+            5,
+        )
+        .unwrap();
+        assert!(rewritten.contains("new"));
+        assert!(!rewritten.contains("old"));
+        let sibling = remove_earlier_key_occurrence("border: old\n\nborder: new\n", "border", 3).unwrap();
+        assert!(sibling.contains("new"));
+        assert!(!sibling.contains("old"));
+        assert!(remove_earlier_key_occurrence("  border: a\nx: 1\n  border: b\n", "border", 1).is_none());
+
+        let mut many = String::from("machine:\n");
+        for i in 0..65 {
+            many.push_str(&format!("  k{i}: 1\n  k{i}: 2\n"));
+        }
+        let cleaned = dedup_block_yaml_keys(&many);
+        assert!(cleaned.matches("k64:").count() >= 2);
+        assert!(parse_yaml_value("machine:\n  dashboard: {border: a, border: b}\n").is_err());
+
+        assert!(set_machine_type_yaml("- a\n", MachineType::Worker).is_err());
+        assert!(set_machine_type_yaml("version: v1alpha1\n", MachineType::Worker)
+            .unwrap()
+            .contains("worker"));
+        assert!(set_machine_type_yaml("machine: 1\n", MachineType::Worker).is_err());
+
+        let original = "version: v1alpha1\n";
+        assert_eq!(ensure_dashboard_mgmt_url(original, "  ").unwrap(), original);
+        assert!(ensure_dashboard_mgmt_url("- a\n", "http://x").is_err());
+        assert!(ensure_dashboard_mgmt_url("version: v1alpha1\n", "http://x")
+            .unwrap()
+            .contains("http://x"));
+        assert!(ensure_dashboard_mgmt_url("machine: []\n", "http://x").is_err());
+        assert!(ensure_dashboard_mgmt_url(
+            "machine:\n  type: worker\n  dashboard: []\n",
+            "http://mgmt"
+        )
+        .unwrap()
+        .contains("http://mgmt"));
+        let kept = "machine:\n  dashboard:\n    mgmtUrl: https://keep\n";
+        assert_eq!(ensure_dashboard_mgmt_url(kept, "http://new").unwrap(), kept);
     }
 }

@@ -325,6 +325,8 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::parse_pertisk_net;
+    #[cfg(not(target_os = "linux"))]
+    use super::{apply_provider_netcfg, provider_netcfg_wants_dual_stack, try_apply_provider_netcfg};
 
     #[test]
     fn parses_padded_blob() {
@@ -386,5 +388,19 @@ mod tests {
         let cfg2 =
             parse_pertisk_net(b"PERTISK-NET\nIPV4=10.1.1.1/24\nIPV6=slaac\n").unwrap();
         assert!(cfg2.dual_stack);
+    }
+
+    #[test]
+    fn skips_noise_and_rejects_non_ipv4() {
+        assert!(parse_pertisk_net(
+            b"PERTISK-NET\n# comment\nNOEQUALS\nIPV4=\nGATEWAY=\nINTERFACE=ens3\nFOO=bar\nIPV4=abcd\n"
+        )
+        .is_none());
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(!apply_provider_netcfg().unwrap());
+            assert!(!try_apply_provider_netcfg().unwrap());
+            assert!(!provider_netcfg_wants_dual_stack());
+        }
     }
 }

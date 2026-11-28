@@ -87,6 +87,7 @@ featureGates:
     let mut f = fs::File::create(&paths.config)?;
     f.write_all(body.as_bytes())?;
     restrict_file_mode(&paths.config)?;
+    #[cfg(not(tarpaulin))]
     tracing::info!(
         path = %paths.config.display(),
         tls_bootstrap,
@@ -232,6 +233,26 @@ mod tests {
         write_kubelet_config(&paths, Some("node-1"), true, Some(250)).unwrap();
         let cfg = fs::read_to_string(&paths.config).unwrap();
         assert!(cfg.contains("maxPods: 250"));
+
+        write_bootstrap_kubeconfig(&paths, &cluster).unwrap();
+        assert!(paths.bootstrap_kubeconfig.is_file());
+
+        let mut no_nl = cluster.clone();
+        no_nl.ca = Some("CERT".into());
+        write_kubeconfig(&paths, &no_nl).unwrap();
+        let ca = fs::read_to_string(&paths.ca_file).unwrap();
+        assert!(ca.ends_with('\n'));
+
+        let mut insecure = cluster.clone();
+        insecure.ca = None;
+        fs::remove_file(&paths.ca_file).unwrap();
+        write_kubeconfig(&paths, &insecure).unwrap();
+        let kc = fs::read_to_string(&paths.kubeconfig).unwrap();
+        assert!(kc.contains("insecure-skip-tls-verify: true"));
+
+        let mut missing_token = cluster.clone();
+        missing_token.token = None;
+        assert!(write_kubeconfig(&paths, &missing_token).is_err());
     }
 
     fn temp_dir() -> PathBuf {

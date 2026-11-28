@@ -55,3 +55,23 @@ impl KubeletPaths {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_and_prefixed_paths() {
+        let paths = KubeletPaths::default();
+        assert!(paths.binary.ends_with("kubelet"));
+        let dir = std::env::temp_dir().join(format!("pertisk-kubelet-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let prefixed = KubeletPaths::with_prefix(&dir);
+        prefixed.ensure_dirs().unwrap();
+        assert!(prefixed.root_dir.is_dir());
+        assert!(prefixed.cni_bin.is_dir());
+        assert!(prefixed.cni_conf.is_dir());
+        assert!(prefixed.config.starts_with(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

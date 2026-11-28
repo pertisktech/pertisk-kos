@@ -58,3 +58,22 @@ pub fn inspect_net() -> NetInspectSnapshot {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inspect_reports_availability() {
+        let snap = inspect_net();
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(!snap.available);
+            assert!(snap.interfaces.is_empty());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let _ = snap;
+        }
+    }
+}

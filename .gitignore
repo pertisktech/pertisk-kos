@@ -33,3 +33,4 @@
 
 # Generated on the compose host (./sync-file-sd.sh). Do not rsync an empty example over it.
 /examples/observability/compose/file_sd/nodes.yml
+build_rs_cov.profraw

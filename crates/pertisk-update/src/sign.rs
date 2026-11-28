@@ -88,5 +88,14 @@ mod tests {
         let sig = sign_manifest(&signing, msg);
         verify_manifest(&verifying, msg, &sig).unwrap();
         assert!(verify_manifest(&verifying, br#"{"version":"nope"}"#, &sig).is_err());
+        assert!(verify_manifest(&verifying, msg, "abcd").is_err());
+        fs::write(&sk, "zz").unwrap();
+        assert!(load_signing_key(&sk).is_err());
+        fs::write(&sk, hex::encode([1u8; 16])).unwrap();
+        assert!(load_signing_key(&sk).is_err());
+        fs::write(&pk, hex::encode([1u8; 16])).unwrap();
+        assert!(load_verifying_key(&pk).is_err());
+        fs::write(&pk, hex::encode([2u8; 32])).unwrap();
+        assert!(load_verifying_key(&pk).is_err());
     }
 }

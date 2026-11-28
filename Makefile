@@ -45,7 +45,7 @@ ifeq ($(filter $(PROFILE),production debug),)
 endif
 
 .PHONY: help build build-host build-all initramfs pertiskctl cloud uki enroll-ovmf \
-	fetch-runtime fetch-kernel test fmt clippy check check-hardening clean version lab-up \
+	fetch-runtime fetch-kernel test test-coverage fmt clippy check check-hardening clean version lab-up \
 	mgmt mgmt-ui mgmt-pkg mgmt-rpm rpm release guest-release os-trust os-bundle \
 	create-tag delete-tag retag clean-tag
 
@@ -72,7 +72,7 @@ help:
 	@echo "  make uki [VERSION=...] [ARCH=...]     # Unified Kernel Image"
 	@echo "  make enroll-ovmf [ARCH=...]           # enroll SB keys into OVMF vars (lab)"
 	@echo "  make lab-up [ARCH=...]                # build→VMs→IPs→cluster→CNI (see script)"
-	@echo "  make test | check-hardening | fmt | clippy | clean"
+	@echo "  make test | test-coverage | check-hardening | fmt | clippy | clean"
 	@echo ""
 	@echo "Current: VERSION=$(VERSION) ARCH=$(BUILD_ARCH) PLATFORM=$(PLATFORM) PROFILE=$(PROFILE)"
 
@@ -252,6 +252,12 @@ lab-up:
 
 test:
 	cargo test --workspace
+
+# Library unit tests with 100% line coverage (see tarpaulin.toml).
+# Own target dir so a parallel cargo check cannot delete build output.
+test-coverage:
+	cargo tarpaulin --config tarpaulin.toml --workspace --lib \
+		--target-dir "$(ROOT)/target/tarpaulin"
 
 check-hardening:
 	"$(ROOT)/scripts/check-hardening.sh"

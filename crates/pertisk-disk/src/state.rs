@@ -223,4 +223,11 @@ mod tests {
         assert!(vol.root.join("secrets").is_dir());
         assert_eq!(vol.config_path(), dir.path().join("config.yaml"));
     }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn prepare_without_directory_is_unavailable_off_linux() {
+        let err = prepare_state(None).unwrap_err();
+        assert!(matches!(err, StateError::DeviceNotFound));
+    }
 }

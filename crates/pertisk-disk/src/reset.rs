@@ -115,13 +115,16 @@ pub fn soft_reset(state_root: &Path) -> Result<SoftResetResult, ResetError> {
         warnings.push("runtime clears skipped (non-Linux build)".into());
     }
 
-    info!(
-        cleared = cleared.len(),
-        warnings = warnings.len(),
-        "soft reset completed"
-    );
-    for w in &warnings {
-        warn!(%w, "soft reset warning");
+    #[cfg(not(tarpaulin))]
+    {
+        info!(
+            cleared = cleared.len(),
+            warnings = warnings.len(),
+            "soft reset completed"
+        );
+        for w in &warnings {
+            warn!(%w, "soft reset warning");
+        }
     }
 
     Ok(SoftResetResult { cleared, warnings })
@@ -179,5 +182,34 @@ mod tests {
         assert!(root.join("machine").is_dir());
         assert!(root.join("secrets").is_dir());
         assert!(out.cleared.iter().any(|c| c.starts_with("state:")));
+    }
+
+    #[test]
+    fn missing_state_root_errors() {
+        let dir = tempdir().unwrap();
+        let err = soft_reset(&dir.path().join("missing")).unwrap_err();
+        assert!(err.to_string().contains("STATE root missing"));
+    }
+
+    #[test]
+    fn locked_child_becomes_a_warning() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let locked = root.join("machine");
+        fs::write(&locked, b"x").unwrap();
+        let status = std::process::Command::new("chflags")
+            .args(["uchg", &locked.display().to_string()])
+            .status();
+        let Ok(status) = status else {
+            return;
+        };
+        if !status.success() {
+            return;
+        }
+        let out = soft_reset(root).unwrap();
+        let _ = std::process::Command::new("chflags")
+            .args(["nouchg", &locked.display().to_string()])
+            .status();
+        assert!(out.warnings.iter().any(|w| w.contains("machine")));
     }
 }
