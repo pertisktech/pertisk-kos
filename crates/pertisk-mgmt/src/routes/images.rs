@@ -1,4 +1,5 @@
-//! Cloud qcow2 catalog (`images_dir`). Upload / list / delete; no image build.
+//! Cloud qcow2 catalog (`images_dir`). Upload / list / delete.
+//! A specific release is fetched by `POST /api/releases/fetch`, not compiled here.
 
 use std::path::{Path, PathBuf};
 

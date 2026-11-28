@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader'
 import Modal from '../components/Modal'
 import { useConfirm } from '../components/Confirm'
 import { formatArch } from '../components/ClusterMetaBadges'
+import FetchReleaseModal from '../components/FetchReleaseModal'
 
 function formatBytes(n) {
   const v = Number(n) || 0
@@ -26,6 +27,7 @@ export default function Images() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [fetchOpen, setFetchOpen] = useState(false)
   const [arch, setArch] = useState('amd64')
   const [file, setFile] = useState(null)
 
@@ -87,21 +89,20 @@ export default function Images() {
         title="Images"
         description="Immutable OS images published to the fleet across architectures and channels."
         actions={
-          <button type="button" className="btn btn-icon" onClick={() => setUploadOpen(true)}>
-            <Icon name="upload" size={16} /> Publish image
-          </button>
+          <>
+            <button type="button" className="secondary btn-icon" onClick={() => setFetchOpen(true)}>
+              <Icon name="download" size={16} /> Fetch version
+            </button>
+            <button type="button" className="btn btn-icon" onClick={() => setUploadOpen(true)}>
+              <Icon name="upload" size={16} /> Publish image
+            </button>
+          </>
         }
       />
       <p className="muted" style={{ margin: 0 }}>
-        Guest install disks for cluster create. Download
+        Guest install disks for cluster create. Fetch a specific release onto this server, or upload a
         {' '}
         <span className="mono-inline">pertisk-cloud-*-v*.qcow2</span>
-        {' '}
-        from the GitHub Release, or build with
-        {' '}
-        <span className="mono-inline">make cloud ARCH=amd64</span>
-        {' / '}
-        <span className="mono-inline">ARCH=arm64</span>
         . Mgmt does not compile the OS.
       </p>
       {error && <div className="error">{error}</div>}
@@ -171,6 +172,14 @@ export default function Images() {
           </p>
         )}
       </div>
+
+      <FetchReleaseModal
+        open={fetchOpen}
+        onClose={() => setFetchOpen(false)}
+        onDone={load}
+        image
+        bundle={false}
+      />
 
       <Modal
         open={uploadOpen}

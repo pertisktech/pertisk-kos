@@ -50,13 +50,6 @@ export default function K8sVersionSelect({
   const seeded = useRef(false)
 
   useEffect(() => {
-    if (looksPrerelease(value) && !includePrerelease) {
-      setIncludePrerelease(true)
-      writeStoredInclude(true)
-    }
-  }, [value, includePrerelease])
-
-  useEffect(() => {
     let cancelled = false
     setLoading(true)
     const q = includePrerelease ? '?include_prerelease=true' : ''
@@ -71,7 +64,11 @@ export default function K8sVersionSelect({
         setImage(img)
         setLoadError('')
 
-        if (value && !list.includes(value)) {
+        if (
+          value
+          && !list.includes(value)
+          && (includePrerelease || !looksPrerelease(value))
+        ) {
           list = [value, ...list].slice(0, includePrerelease ? 26 : 11)
           if (!ch[value]) {
             const m = String(value).match(/-(alpha|beta|rc)\./i)
@@ -127,6 +124,10 @@ export default function K8sVersionSelect({
   function togglePrerelease(next) {
     setIncludePrerelease(next)
     writeStoredInclude(next)
+    if (!next && looksPrerelease(value)) {
+      const stable = latest || versions.find((v) => !looksPrerelease(v))
+      if (stable) onChange(stable)
+    }
   }
 
   return (
@@ -154,7 +155,10 @@ export default function K8sVersionSelect({
       </button>
 
       {open && (
-        <div className="k8s-select-panel">
+        <div
+          className="k8s-select-panel"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
           <div className="k8s-select-filter">
             <Checkbox
               id={toggleId}

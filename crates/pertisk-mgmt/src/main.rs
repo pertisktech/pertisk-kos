@@ -27,6 +27,7 @@ mod provider_resources;
 mod proxmox;
 mod rbac;
 mod registry_client;
+mod release_fetch;
 mod routes;
 mod state;
 mod static_files;

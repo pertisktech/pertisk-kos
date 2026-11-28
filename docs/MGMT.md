@@ -278,6 +278,8 @@ Recreating VMs from a new qcow2 is a reinstall, not this path.
 |-----|--------|
 | `GET /api/images` | `{ dir, images: [{ name, arch, size_bytes, role, is_default }], ready: { amd64, arm64 } }` |
 | `POST /api/images` | Multipart `image` + optional `arch`. Streams to disk. Max 8 GiB. Replaces same filename |
+| `GET /api/releases` | Recent GitHub releases (`PERTISK_RELEASE_REPO`, default `pertisktech/pertisk-kos`) |
+| `POST /api/releases/fetch` | `{ "version": "0.3.59", "arches": ["amd64"], "image": true, "os_bundle": false }` downloads that release onto this host. `version` may be typed; it is not limited to the list. A cloud image is stored as `pertisk-cloud-{arch}-v{version}.qcow2` and linked as `pertisk-cloud-{arch}.qcow2` so the next cluster create uses it. An OS bundle is upserted into the package catalog. One fetch at a time. Optional `PERTISK_GITHUB_TOKEN` for a private repo. |
 | `DELETE /api/images/{name}` | Remove file (blocked while create/add-node is running) |
 
 Need `pertisk-cloud-amd64*.qcow2` and/or `pertisk-cloud-arm64*.qcow2`. Create Cluster fails fast if the matching arch is missing. **arm64** guests are Proxmox and Pertisk VMs; vSphere and Nutanix stay **amd64**.

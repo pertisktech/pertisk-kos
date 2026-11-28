@@ -13,6 +13,7 @@ mod meta;
 pub(crate) mod nodes;
 pub(crate) mod os_packages;
 pub(crate) mod providers;
+mod releases;
 mod settings;
 mod templates;
 mod users;
@@ -38,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .merge(dashboard::routes())
         .merge(events::routes())
         .merge(providers::routes())
+        .merge(releases::routes())
         .merge(clusters::routes())
         .merge(nodes::routes())
         .merge(k8s::routes())

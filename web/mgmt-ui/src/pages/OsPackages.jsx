@@ -10,6 +10,7 @@ import Checkbox from '../components/Checkbox'
 import { useConfirm } from '../components/Confirm'
 import { ClusterStatusBadges } from '../components/ClusterStatusBadges'
 import { formatArch } from '../components/ClusterMetaBadges'
+import FetchReleaseModal from '../components/FetchReleaseModal'
 
 function inferArchFromName(name) {
   const l = String(name || '').toLowerCase()
@@ -51,6 +52,7 @@ export default function OsPackages() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [fetchOpen, setFetchOpen] = useState(false)
   const [bundle, setBundle] = useState(null)
   const [arch, setArch] = useState('amd64')
   const [applyPkg, setApplyPkg] = useState(null)
@@ -171,13 +173,18 @@ export default function OsPackages() {
         title="OS packages"
         description="Components layered into the immutable node OS build."
         actions={
-          <button type="button" className="btn btn-icon" onClick={() => setUploadOpen(true)}>
-            <Icon name="upload" size={16} /> Upload bundle
-          </button>
+          <>
+            <button type="button" className="secondary btn-icon" onClick={() => setFetchOpen(true)}>
+              <Icon name="download" size={16} /> Fetch version
+            </button>
+            <button type="button" className="btn btn-icon" onClick={() => setUploadOpen(true)}>
+              <Icon name="upload" size={16} /> Upload bundle
+            </button>
+          </>
         }
       />
       <p className="muted" style={{ margin: 0 }}>
-        Signed A/B images (kernel + initramfs). Pick a version and apply it to matching-arch clusters.
+        Signed A/B images (kernel + initramfs). Fetch a specific release onto this server, or upload a zip, then apply it to matching-arch clusters.
         Kubernetes is not changed.
       </p>
       {error && <div className="error">{error}</div>}
@@ -258,6 +265,14 @@ export default function OsPackages() {
           </p>
         )}
       </div>
+
+      <FetchReleaseModal
+        open={fetchOpen}
+        onClose={() => setFetchOpen(false)}
+        onDone={load}
+        image={false}
+        bundle
+      />
 
       <Modal
         open={uploadOpen}

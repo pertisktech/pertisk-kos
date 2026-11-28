@@ -2273,22 +2273,28 @@ a.btn-icon.secondary {
 
 /* Modern checkbox */
 .chk {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0.5rem;
   cursor: pointer;
   user-select: none;
   margin: 0;
-  line-height: 0;
+  line-height: 1.2;
   vertical-align: middle;
 }
 .chk input {
   position: absolute;
+  inset: 0;
   opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
 }
 .chk-box {
   width: 18px;
@@ -3191,6 +3197,10 @@ html.dark .tab.active {
   padding: 0.55rem 0.75rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.82rem;
+}
+.k8s-select-filter .chk {
+  width: 100%;
+  margin: 0;
 }
 .k8s-select-menu {
   margin: 0;
