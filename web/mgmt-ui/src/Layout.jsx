@@ -221,6 +221,14 @@ export default function Layout() {
           </button>
         </div>
 
+        <div className="workspace">
+          <span className="workspace-icon" aria-hidden>PK</span>
+          <div className="nav-label">
+            <strong>Pertisk KOS</strong>
+            <small>Fleet console</small>
+          </div>
+        </div>
+
         <nav className="nav" aria-label="Primary">
           {sections.map((section) => (
             <div className="nav-group" key={section.label}>
@@ -235,7 +243,7 @@ export default function Layout() {
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) => (isActive ? 'active' : undefined)}
                     >
-                      <Icon name={icon} size={16} />
+                      <Icon name={icon} size={17} />
                       <span className="nav-label">{label}</span>
                     </NavLink>
                   </li>
@@ -244,6 +252,24 @@ export default function Layout() {
             </div>
           ))}
         </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-profile">
+            <span className="user-avatar" aria-hidden>{initial}</span>
+            <div className="nav-label">
+              <strong>{user?.username || 'Operator'}</strong>
+              <small>{user?.role || 'signed in'}</small>
+            </div>
+            <button
+              type="button"
+              className="theme-toggle"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={logout}
+            >
+              <Icon name="logout" size={15} />
+            </button>
+          </div>
+        </div>
       </aside>
 
       <div className={`main${mobileOpen ? ' sidebar-open' : ''}`}>
@@ -259,7 +285,11 @@ export default function Layout() {
             >
               <Icon name={mobileOpen ? 'x' : 'menu'} size={16} />
             </button>
-            <div className="topbar-section">{title}</div>
+            <div className="breadcrumb">
+              <span className="breadcrumb-root">Fleet</span>
+              <Icon name="chevron-right" size={13} />
+              <span>{title}</span>
+            </div>
             <form className="topbar-search" onSubmit={onSearch} role="search">
               <Icon name="search" size={14} />
               <input
@@ -271,9 +301,11 @@ export default function Layout() {
                 aria-label="Search"
                 readOnly
               />
+              <kbd className="search-kbd">⌘K</kbd>
             </form>
           </div>
           <div className="topbar-actions">
+            <span className="environment"><i /> Control plane</span>
             <button
               type="button"
               className="theme-toggle topbar-search-btn"
