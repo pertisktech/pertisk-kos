@@ -262,25 +262,29 @@ export default function Providers() {
       <section className="stat-grid">
         <StatCard
           icon="providers"
+          tone="violet"
           label="Providers"
           value={loaded ? list.length : '—'}
           hint={loaded ? `${list.length === 0 ? 'None connected' : 'Configured'}` : undefined}
         />
         <StatCard
           icon="check"
+          tone="cyan"
           label="Online"
           value={loaded ? online : '—'}
-          hint={loaded ? `${offline} offline` : undefined}
-          hintTone={online > 0 ? 'ok' : undefined}
+          delta={loaded ? `${offline} offline` : undefined}
+          deltaTone={offline > 0 ? 'bad' : 'good'}
         />
         <StatCard
           icon="clusters"
+          tone="pink"
           label="Clusters"
           value={loaded ? clusters.length : '—'}
           hint={`${totalMachines} nodes`}
         />
         <StatCard
           icon="machines"
+          tone="amber"
           label="Coverage"
           value={loaded ? `${online}/${list.length || 0}` : '—'}
           hint="Hypervisors reachable"

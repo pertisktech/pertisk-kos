@@ -76,7 +76,6 @@ export default function Layout() {
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(getStoredCollapsed)
-  const [search, setSearch] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
   const userMenuRef = useRef(null)
 
@@ -159,16 +158,6 @@ export default function Layout() {
     })
     if (!ok) return
     logoutAndRedirect(user?.provider || 'local')
-  }
-
-  function onSearch(e) {
-    e.preventDefault()
-    const q = search.trim()
-    if (!q) {
-      nav('/machines')
-      return
-    }
-    nav(`/machines?q=${encodeURIComponent(q)}`)
   }
 
   const initial = user?.username ? user.username.slice(0, 2).toUpperCase() : 'AD'
@@ -290,19 +279,16 @@ export default function Layout() {
               <Icon name="chevron-right" size={13} />
               <span>{title}</span>
             </div>
-            <form className="topbar-search" onSubmit={onSearch} role="search">
+            <button
+              type="button"
+              className="search-trigger"
+              aria-label="Search clusters and machines"
+              onClick={openCmd}
+            >
               <Icon name="search" size={14} />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onFocus={openCmd}
-                placeholder="Search clusters, machines…"
-                aria-label="Search"
-                readOnly
-              />
-              <kbd className="search-kbd">⌘K</kbd>
-            </form>
+              <span>Search…</span>
+              <kbd>⌘K</kbd>
+            </button>
           </div>
           <div className="topbar-actions">
             <span className="environment"><i /> Control plane</span>
@@ -373,6 +359,14 @@ export default function Layout() {
         <div className="content">
           <Outlet />
         </div>
+        <footer className="page-footer">
+          <span>
+            <i className="status-dot" /> Control plane
+          </span>
+          <span>
+            Pertisk KOS <span className="mono">v{APP_VERSION}</span>
+          </span>
+        </footer>
         <BottomShell />
       </div>
       <CommandPalette open={cmdOpen} onClose={closeCmd} />

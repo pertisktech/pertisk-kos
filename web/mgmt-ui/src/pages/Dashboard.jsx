@@ -5,7 +5,7 @@ import { Icon } from '../components/Icons'
 import PageHeader from '../components/PageHeader'
 import StatCard from '../components/StatCard'
 import ActivityLog from '../components/ActivityLog'
-import { ResourceBars, formatMetric } from '../components/ResourceBars'
+import { ResourceBars, formatMetric, metricPercent } from '../components/ResourceBars'
 import { placeholderSummary, formatK8sVersion } from '../components/ClusterCard'
 import { formatProviderKind, providerKindGlyph } from '../components/ClusterMetaBadges'
 import { clusterFleetStatus, resolveAvailability } from '../components/ClusterStatusBadges'
@@ -47,39 +47,42 @@ function placeholderProvider(p) {
   }
 }
 
-function FleetHealthRing({ online, total }) {
-  const pct = total > 0 ? Math.round((online / total) * 100) : 0
-  const size = 104
-  const stroke = 10
-  const r = (size - stroke) / 2
-  const c = 2 * Math.PI * r
-  const filled = total > 0 ? (online / total) * c : 0
+function avgPercent(rows, key) {
+  const vals = rows.map((row) => metricPercent(row[key])).filter((n) => n != null)
+  if (!vals.length) return null
+  return Math.round(vals.reduce((sum, n) => sum + n, 0) / vals.length)
+}
+
+function CapacityGauge({ pct }) {
+  const ratio = pct == null ? 0 : Math.min(Math.max(pct, 0), 100) / 100
+  const ticks = 41
   return (
-    <div className="fleet-health-ring" aria-label={`${pct}% clusters online`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="color-mix(in srgb, var(--border) 80%, transparent)"
-          strokeWidth={stroke}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="var(--success)"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={`${filled} ${c - filled}`}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
+    <div className="gauge" aria-label={pct == null ? 'Average CPU unknown' : `${pct}% average CPU`}>
+      <svg viewBox="0 0 220 120" aria-hidden="true">
+        {Array.from({ length: ticks }, (_, i) => {
+          const t = i / (ticks - 1)
+          const a = Math.PI * (1 - t)
+          const r1 = 78
+          const r2 = i % 5 === 0 ? 100 : 96
+          const on = pct != null && t <= ratio
+          const round = (n) => Math.round(n * 100) / 100
+          return (
+            <line
+              key={i}
+              x1={round(110 + r1 * Math.cos(a))}
+              y1={round(110 - r1 * Math.sin(a))}
+              x2={round(110 + r2 * Math.cos(a))}
+              y2={round(110 - r2 * Math.sin(a))}
+              strokeWidth={3}
+              strokeLinecap="round"
+              className={on ? (t > 0.8 ? 'tick warn' : 'tick on') : 'tick'}
+            />
+          )
+        })}
       </svg>
-      <div className="fleet-health-ring-center">
-        <strong>{total === 0 ? '—' : `${pct}%`}</strong>
-        <span>online</span>
+      <div className="gauge-copy">
+        <strong>{pct == null ? '—' : `${pct}%`}</strong>
+        <small>avg CPU</small>
       </div>
     </div>
   )
@@ -253,6 +256,10 @@ export default function Dashboard() {
     })
   }, [providerRes, providers])
 
+  const cpuAvg = avgPercent(displayResources, 'cpu')
+  const memAvg = avgPercent(displayResources, 'memory')
+  const diskAvg = avgPercent(displayResources, 'disk')
+
   const systemStatus = [
     {
       label: 'API server',
@@ -287,6 +294,9 @@ export default function Dashboard() {
         }
         actions={
           <>
+            <span className="live-label">
+              <i /> Live
+            </span>
             <button
               type="button"
               className="secondary btn-icon"
@@ -309,40 +319,51 @@ export default function Dashboard() {
       <section className="stat-grid">
         <StatCard
           icon="clusters"
+          tone="violet"
           label="Clusters"
           value={dashNum ? '—' : clusters.length}
-          hint={dashNum ? undefined : `${online} online · ${ready} ready`}
-          hintTone="ok"
+          delta={dashNum ? undefined : `${online} online`}
+          deltaTone="good"
+          hint={dashNum ? undefined : `${ready} ready`}
         />
         <StatCard
           icon="machines"
+          tone="cyan"
           label="Nodes"
           value={dashNum ? '—' : totalNodes}
+          delta={dashNum || !provisioning ? undefined : `${provisioning} provisioning`}
+          deltaTone={provisioning ? 'bad' : undefined}
           hint={
             dashNum
               ? undefined
-              : `${Math.max(0, totalNodes - provisioning)} ready${provisioning ? ` · ${provisioning} provisioning` : ''}`
+              : `${Math.max(0, totalNodes - provisioning)} ready`
           }
         />
         <StatCard
           icon="providers"
+          tone="pink"
           label="Providers"
           value={dashNum ? '—' : providers.length}
-          hint={dashNum ? undefined : `${providersOnline} online`}
+          delta={dashNum ? undefined : `${providersOnline} online`}
+          deltaTone={providersOnline > 0 || providers.length === 0 ? 'good' : 'bad'}
+          hint={dashNum ? undefined : `${providerKinds || providers.length} kinds`}
         />
         <StatCard
           icon="alert"
+          tone="amber"
           label="Attention"
           value={dashNum ? '—' : attention}
           valueTone={attention > 0 ? 'warn' : undefined}
+          delta={dashNum ? undefined : attention === 0 ? 'All clear' : 'Needs review'}
+          deltaTone={attention > 0 ? 'bad' : 'good'}
           hint={
             dashNum
               ? undefined
               : attention === 0
-                ? 'All clear'
+                ? 'No degraded clusters'
                 : provisioning
-                  ? 'Provisioning / degraded'
-                  : 'Needs review'
+                  ? 'Provisioning or degraded'
+                  : 'Review cluster health'
           }
         />
       </section>
@@ -424,28 +445,40 @@ export default function Dashboard() {
         </section>
 
         <aside className="dash-side-stack">
-          <section className="fleet-panel dash-panel-card dash-health-card">
+          <section className="fleet-panel dash-panel-card dash-capacity-card">
             <div className="fleet-panel-head">
               <div>
-                <h2 className="fleet-panel-title">Fleet health</h2>
-                <p className="fleet-panel-sub muted">Online share · system checks</p>
+                <h2 className="fleet-panel-title">Capacity</h2>
+                <p className="fleet-panel-sub muted">Average use across clusters</p>
               </div>
             </div>
-            <div className="dash-health-body">
-              <FleetHealthRing online={online} total={clusters.length} />
-              <ul className="dash-health-legend">
-                <li>
-                  <span className="dot ok" /> Online <strong>{dashNum ? '—' : online}</strong>
-                </li>
-                <li>
-                  <span className="dot warn" /> Attention{' '}
-                  <strong>{dashNum ? '—' : attention}</strong>
-                </li>
-                <li>
-                  <span className="dot muted" /> Total{' '}
-                  <strong>{dashNum ? '—' : clusters.length}</strong>
-                </li>
-              </ul>
+            <CapacityGauge pct={cpuAvg} />
+            <div className="capacity-legend">
+              <span>
+                <i className="tone-cpu" /> CPU <b>{cpuAvg == null ? '—' : `${cpuAvg}%`}</b>
+              </span>
+              <span>
+                <i className="tone-mem" /> Memory <b>{memAvg == null ? '—' : `${memAvg}%`}</b>
+              </span>
+              <span>
+                <i className="tone-disk" /> Disk <b>{diskAvg == null ? '—' : `${diskAvg}%`}</b>
+              </span>
+            </div>
+            <div className="gauge-foot">
+              <span>
+                Online <b>{dashNum ? '—' : `${online}/${clusters.length || 0}`}</b>
+              </span>
+              <Link className="section-link" to="/clusters">
+                View clusters
+              </Link>
+            </div>
+          </section>
+          <section className="fleet-panel dash-panel-card">
+            <div className="fleet-panel-head">
+              <div>
+                <h2 className="fleet-panel-title">System</h2>
+                <p className="fleet-panel-sub muted">Control plane checks</p>
+              </div>
             </div>
             <div className="sys-status-list dash-side-status">
               {systemStatus.map((item) => (
@@ -491,51 +524,45 @@ export default function Dashboard() {
             </div>
           </div>
         ) : (
-          <div className="fleet-scroll">
-            <div className="fleet-table fleet-table-providers">
-              <div className="fleet-head" aria-hidden>
-                <span>Provider</span>
-                <span>Status</span>
-                <span>Kind</span>
-                <span>Node</span>
-                <span>CPU</span>
-                <span>Resources</span>
-              </div>
-              <div className="fleet-body">
-                {displayProviders.map((s) => {
-                  const avail = s.availability || 'unknown'
-                  const tone = availTone(avail)
-                  const label =
-                    avail === 'online' ? 'Online' : avail === 'offline' ? 'Offline' : 'Unknown'
-                  return (
-                    <button
-                      key={s.provider_id}
-                      type="button"
-                      className="fleet-row"
-                      onClick={() => nav(`/providers/${s.provider_id}`)}
-                    >
-                      <div className="fleet-cell fleet-cell-name">
-                        <span className={`fleet-mark ${tone}`} aria-hidden>
-                          {providerKindGlyph(s.kind)}
-                        </span>
-                        <span className="fleet-name">{s.provider_name}</span>
-                      </div>
-                      <span className={`fleet-cell fleet-status ${tone}`}>{label}</span>
-                      <span className="fleet-cell fleet-cell-meta">
-                        {formatProviderKind(s.kind)}
-                      </span>
-                      <span className="fleet-cell fleet-cell-meta">{s.node || '—'}</span>
-                      <span className="fleet-cell" title={formatMetric(s.cpu)}>
-                        {formatMetric(s.cpu)}
-                      </span>
-                      <div className="fleet-cell fleet-cell-bars">
-                        <ResourceBars cpu={s.cpu} memory={s.memory} disk={s.disk} />
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
+          <div className="health-grid">
+            {displayProviders.map((s) => {
+              const avail = s.availability || 'unknown'
+              const tone = availTone(avail)
+              const label =
+                avail === 'online' ? 'Online' : avail === 'offline' ? 'Offline' : 'Unknown'
+              const cpu = metricPercent(s.cpu)
+              return (
+                <button
+                  key={s.provider_id}
+                  type="button"
+                  className="provider-health"
+                  onClick={() => nav(`/providers/${s.provider_id}`)}
+                >
+                  <div className="provider-health-top">
+                    <span className="provider-health-kind">{formatProviderKind(s.kind)}</span>
+                    <span className={tone === 'ok' ? 'status-dot' : 'warning-dot'} />
+                  </div>
+                  <h3>{s.provider_name}</h3>
+                  <div className="health-values">
+                    <span>
+                      CPU <b>{cpu == null ? '—' : cpu}<small>%</small></b>
+                    </span>
+                    <span>
+                      Node <b>{s.node || '—'}</b>
+                    </span>
+                  </div>
+                  <div className={`uptime-strip${tone === 'ok' ? '' : ' degraded'}`} aria-hidden>
+                    {Array.from({ length: 28 }, (_, i) => (
+                      <i key={i} />
+                    ))}
+                  </div>
+                  <div className="health-caption">
+                    <span>{providerKindGlyph(s.kind)} · {formatMetric(s.memory)}</span>
+                    <span className={tone === 'ok' ? 'text-success' : 'text-warning'}>{label}</span>
+                  </div>
+                </button>
+              )
+            })}
           </div>
         )}
       </section>

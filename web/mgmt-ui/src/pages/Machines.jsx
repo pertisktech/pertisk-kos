@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { Icon } from '../components/Icons'
 import PageHeader from '../components/PageHeader'
+import StatCard from '../components/StatCard'
 import { NodeStatusBadges } from '../components/NodeStatusBadges'
 import { useMgmtRefresh } from '../hooks/useMgmtEvents'
 
@@ -58,42 +59,63 @@ export default function Machines() {
   const offline = list.filter((m) => m.availability === 'offline').length
 
   return (
-    <div className="dash-page">
+    <div className="dash-page dash-page-vela">
       <PageHeader
         title="Machines"
         description="Individual nodes running the immutable Pertisk node OS."
         actions={
-          <div className="row-actions">
-            {list.length > 0 && (
-              <span className="status-badges">
-                <span className="badge online">{online} online</span>
-                {offline > 0 && <span className="badge offline">{offline} offline</span>}
-              </span>
-            )}
-            <button type="button" className="secondary btn-icon" onClick={load}>
-              <Icon name="refresh" size={16} /> Refresh
-            </button>
-          </div>
+          <button type="button" className="secondary btn-icon" onClick={load}>
+            <Icon name="refresh" size={16} /> Refresh
+          </button>
         }
       />
       {error && <div className="error">{error}</div>}
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <label className="field">
-          Filter
-          <input
-            value={q}
-            onChange={(e) => {
-              const next = e.target.value
-              setQ(next)
-              const sp = new URLSearchParams(params)
-              if (next) sp.set('q', next)
-              else sp.delete('q')
-              setParams(sp, { replace: true })
-            }}
-            placeholder="name, cluster, IP, online/offline…"
-          />
-        </label>
-      </div>
+      <section className="stat-grid stat-grid-3">
+        <StatCard icon="machines" tone="violet" label="Machines" value={list.length} hint="Registered nodes" />
+        <StatCard
+          icon="check"
+          tone="cyan"
+          label="Online"
+          value={online}
+          delta={list.length ? 'Reachable' : undefined}
+          deltaTone="good"
+        />
+        <StatCard
+          icon="alert"
+          tone="amber"
+          label="Offline"
+          value={offline}
+          valueTone={offline > 0 ? 'warn' : undefined}
+          delta={offline > 0 ? 'Needs review' : 'All clear'}
+          deltaTone={offline > 0 ? 'bad' : 'good'}
+        />
+      </section>
+      <section className="fleet-panel">
+        <div className="fleet-panel-head">
+          <div className="fleet-panel-title-row">
+            <div>
+              <h2 className="fleet-panel-title">All machines</h2>
+              <p className="fleet-panel-sub muted">{filtered.length} shown · {list.length} total</p>
+            </div>
+          </div>
+          <div className="fleet-filter">
+            <Icon name="search" size={14} />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => {
+                const next = e.target.value
+                setQ(next)
+                const sp = new URLSearchParams(params)
+                if (next) sp.set('q', next)
+                else sp.delete('q')
+                setParams(sp, { replace: true })
+              }}
+              placeholder="Filter name, cluster, IP…"
+              aria-label="Filter machines"
+            />
+          </div>
+        </div>
       <div className="table-shell">
         <table>
           <thead>
@@ -175,6 +197,7 @@ export default function Machines() {
           </p>
         )}
       </div>
+      </section>
     </div>
   )
 }

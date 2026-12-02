@@ -189,16 +189,18 @@ export default function OsPackages() {
       </p>
       {error && <div className="error">{error}</div>}
       <section className="stat-grid stat-grid-3">
-        <StatCard label="Packages" value={list.length} icon="packages" />
+        <StatCard label="Packages" value={list.length} icon="packages" tone="violet" />
         <StatCard
           label="amd64"
           value={list.filter((p) => formatArch(p.arch) === 'amd64').length}
           icon="cpu"
+          tone="cyan"
         />
         <StatCard
           label="arm64"
           value={list.filter((p) => formatArch(p.arch) === 'arm64').length}
           icon="cpu"
+          tone="pink"
         />
       </section>
       <div className="table-shell">

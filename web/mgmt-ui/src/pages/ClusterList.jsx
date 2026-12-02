@@ -163,29 +163,34 @@ export default function Clusters() {
       <section className="stat-grid">
         <StatCard
           icon="clusters"
+          tone="violet"
           label="Clusters"
           value={loaded ? list.length : '—'}
           hint={loaded ? `${ready} ready` : undefined}
         />
         <StatCard
           icon="check"
+          tone="cyan"
           label="Online"
           value={loaded ? online : '—'}
-          hint={loaded ? `${ready} ready` : undefined}
-          hintTone="ok"
+          delta={loaded ? `${ready} ready` : undefined}
+          deltaTone="good"
         />
         <StatCard
           icon="machines"
+          tone="pink"
           label="Nodes"
           value={loaded ? totalMachines : '—'}
           hint="Control planes + workers"
         />
         <StatCard
           icon="alert"
+          tone="amber"
           label="Attention"
           value={loaded ? attention : '—'}
           valueTone={attention > 0 ? 'warn' : undefined}
-          hint={attention === 0 ? 'All clear' : 'Needs review'}
+          delta={loaded ? (attention === 0 ? 'All clear' : 'Needs review') : undefined}
+          deltaTone={attention > 0 ? 'bad' : 'good'}
         />
       </section>
 

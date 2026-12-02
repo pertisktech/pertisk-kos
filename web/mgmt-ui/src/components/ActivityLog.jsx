@@ -58,9 +58,12 @@ export default function ActivityLog({ limit = 24 }) {
     <section className="fleet-panel activity-panel">
       <div className="fleet-panel-head">
         <div className="fleet-panel-title-row">
-          <h2 className="fleet-panel-title">Activity</h2>
+          <div className="health-title">
+            <h2 className="fleet-panel-title">Recent activity</h2>
+            <span className="subtle-badge">Live</span>
+          </div>
           <Link to="/audit" className="section-link">
-            Audit
+            View audit
           </Link>
         </div>
       </div>
@@ -78,11 +81,6 @@ export default function ActivityLog({ limit = 24 }) {
                 <span className={`activity-msg ${toneFor(row)}`}>{formatMsg(row)}</span>
               </div>
             ))}
-            <div className="activity-cursor" aria-hidden>
-              <span className="activity-prompt">$</span>
-              <span className="muted">tail -f /var/log/pertiskd/events.log</span>
-              <span className="activity-caret" />
-            </div>
           </div>
         )}
       </div>
