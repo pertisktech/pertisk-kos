@@ -74,6 +74,7 @@ The following arguments are supported:
 * `vip` - (String) IPv4 kube-vip. **Required** when `controlplanes > 1` on ipv4/dual-stack. Must be a free L2 address outside the DHCP pool. Forces new resource.
 * `vip6` - (String) Optional IPv6 kube-vip. Forces new resource.
 * `cni` - (String) CNI plugin (default `cilium`). Forces new resource.
+* `container_runtime` - (String) CRI: `containerd` (default) or `cri-o`. Chosen at create. Forces new resource. The guest image must include the CRI-O bundle (`image/fetch-runtime.sh`).
 * `k8s_version` - (String) Kubernetes version (default `v1.36.3`). Changing this triggers an in-place upgrade job (no replace).
 * `cp_vmid` - (Number) Base Proxmox VMID (default `210`). First CP uses this, then +1. Forces new resource.
 * `cp_memory` - (Number) Control-plane memory in MB (default `4096`). Forces new resource.

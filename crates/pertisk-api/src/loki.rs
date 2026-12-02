@@ -18,7 +18,7 @@ use tracing::{info, warn};
 
 use crate::logs::log_file_path;
 
-const SERVICES: &[&str] = &["pertiskd", "containerd", "kubelet", "dmesg"];
+const SERVICES: &[&str] = &["pertiskd", "containerd", "crio", "kubelet", "dmesg"];
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const MAX_BATCH: usize = 200;
 const MAX_LINE: usize = 8192;

@@ -100,7 +100,11 @@ pub fn run_banner_loop(
         }
 
         out.push_str("==== services ====\r\n");
-        out.push_str(&format!("containerd  {}\r\n", snap.containerd));
+        out.push_str(&format!(
+            "{:<11}{}\r\n",
+            snap.runtime_label(),
+            snap.containerd
+        ));
         out.push_str(&format!("kubelet     {}\r\n", snap.kubelet));
 
         out.push_str("==== logs ====\r\n");

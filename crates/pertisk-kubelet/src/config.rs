@@ -211,6 +211,7 @@ mod tests {
             kubernetes_version: None,
             pod_cidr: Some("10.244.0.0/24".into()),
             cni: Default::default(),
+            container_runtime: Default::default(),
             cert_sans: vec![],
         };
         write_kubeconfig(&paths, &cluster).unwrap();

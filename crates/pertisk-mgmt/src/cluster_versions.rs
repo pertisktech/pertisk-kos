@@ -61,7 +61,7 @@ pub fn summarize(cluster: &ClusterVersionCtx<'_>, nodes: &[NodeOut]) -> Vec<Comp
         ),
         from_nodes(
             "containerd",
-            "containerd",
+            "Runtime",
             nodes,
             |n| n.container_runtime.as_deref(),
             None,

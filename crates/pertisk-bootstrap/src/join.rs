@@ -691,6 +691,7 @@ pub fn get_join_config(
             kubernetes_version: Some(k8s_ver.clone()),
             pod_cidr: None,
             cni,
+            container_runtime: cluster.container_runtime,
             cert_sans: cert_sans.clone(),
         }),
     };
@@ -735,6 +736,7 @@ pub fn get_join_config(
             kubernetes_version: Some(k8s_ver),
             pod_cidr: None,
             cni: CniMode::None,
+            container_runtime: cluster.container_runtime,
             cert_sans,
         }),
     };

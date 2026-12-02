@@ -112,7 +112,7 @@ fn start_kubelet_inner(
     prepare_kubelet(paths, cfg, cluster)?;
     ensure_var_log();
 
-    let container_runtime_endpoint = "unix:///run/containerd/containerd.sock";
+    let container_runtime_endpoint = cluster.container_runtime.cri_socket();
     info!(bin = %paths.binary.display(), cni = %cluster.cni.as_str(), "starting kubelet");
 
     let mut cmd = kubelet_command(paths, cfg, cluster, container_runtime_endpoint);
@@ -500,6 +500,7 @@ mod tests {
             kubernetes_version: None,
             pod_cidr: None,
             cni: Default::default(),
+            container_runtime: Default::default(),
             cert_sans: vec![],
         };
         assert!(recover_issued_kubeconfig_from_pki(&paths, &cluster));

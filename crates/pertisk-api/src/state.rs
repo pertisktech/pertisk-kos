@@ -21,6 +21,9 @@ pub struct NodeState {
     pub config_path: PathBuf,
     /// Ed25519 public key used to verify OS upgrade bundles.
     pub trust_public_key: PathBuf,
+    /// Selected CRI: `containerd` or `cri-o`.
+    pub runtime_name: String,
+    /// Up/down/absent for the selected CRI daemon.
     pub containerd: String,
     pub kubelet: String,
     pub containerd_pid: u32,
@@ -50,6 +53,7 @@ impl NodeState {
             trust_public_key,
             containerd: "absent".into(),
             kubelet: "absent".into(),
+            runtime_name: "containerd".into(),
             containerd_pid: 0,
             kubelet_pid: 0,
             power: PowerAction::None,
@@ -72,7 +76,12 @@ impl NodeState {
         self.kubelet = kubelet.into();
         self.containerd_pid = containerd_pid;
         self.kubelet_pid = kubelet_pid;
-        self.message = format!("containerd={} kubelet={}", self.containerd, self.kubelet);
+        let name = if self.runtime_name.is_empty() {
+            "containerd"
+        } else {
+            self.runtime_name.as_str()
+        };
+        self.message = format!("{name}={} kubelet={}", self.containerd, self.kubelet);
         self.ready = self.power == PowerAction::None;
     }
 

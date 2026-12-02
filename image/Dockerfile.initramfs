@@ -122,7 +122,7 @@ RUN mkdir -p proc sys dev run tmp var system/state etc/pertisk sbin \
     && ln -sf /usr/sbin/iptables ./sbin/iptables \
     && ln -sf /usr/sbin/iptables-legacy ./sbin/iptables-legacy
 RUN chmod +x ./init ./usr/sbin/* ./usr/bin/qemu-ga 2>/dev/null || true \
-    && chmod +x ./bin/mount ./bin/umount 2>/dev/null || true \
+    && chmod +x ./bin/mount ./bin/umount ./usr/bin/nsenter 2>/dev/null || true \
     && chmod +x ./sbin/ip 2>/dev/null || true \
     && chmod +x ./sbin/mount.nfs ./sbin/mount.nfs4 ./sbin/umount.nfs ./sbin/umount.nfs4 2>/dev/null || true \
     && ln -sf /usr/sbin/sgdisk ./sbin/sgdisk \
@@ -157,6 +157,7 @@ RUN chmod +x ./init ./usr/sbin/* ./usr/bin/qemu-ga 2>/dev/null || true \
        fi \
     && if [ -f ./usr/local/bin/containerd ]; then chmod +x ./usr/local/bin/*; fi \
     && if [ -f ./usr/local/bin/runc ]; then ln -sf /usr/local/bin/runc ./usr/bin/runc; fi \
+    && if [ -f ./usr/bin/nsenter ]; then ln -sf /usr/bin/nsenter ./usr/local/bin/nsenter; fi \
     && if [ -f ./opt/cni/bin/loopback ]; then chmod +x ./opt/cni/bin/*; fi \
     && find . | cpio -o -H newc | gzip -9 > /tmp/initramfs-base.cpio.gz \
     && if [ -f usr/lib/pertisk/boot/kernel ]; then \

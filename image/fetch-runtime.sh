@@ -8,6 +8,7 @@
 #   CONTAINERD_VER=2.0.5|latest     (default: latest GitHub release, strip leading v)
 #   RUNC_VER=v1.2.6|latest
 #   CNI_VER=v1.6.2|latest
+#   CRIO_VER=v1.36.3|match          (default: same tag as K8S_VER)
 #   PERTISK_RUNTIME_LATEST=1        force all components to latest
 set -euo pipefail
 
@@ -68,6 +69,7 @@ if [[ "${PERTISK_RUNTIME_LATEST:-0}" == "1" ]]; then
   CONTAINERD_VER=latest
   RUNC_VER=latest
   CNI_VER=latest
+  CRIO_VER=match
 fi
 
 # Defaults: latest stable (override with explicit pins for reproducible builds).
@@ -82,12 +84,35 @@ if [[ -z "${K8S_VER}" || -z "${CONTAINERD_VER}" || -z "${RUNC_VER}" || -z "${CNI
   exit 1
 fi
 
-echo "==> versions: kubelet=${K8S_VER} containerd=${CONTAINERD_VER} runc=${RUNC_VER} cni=${CNI_VER} arch=${ARCH}"
+# CRI-O static bundles live on the upstream GCS bucket and match the kubelet tag
+# (v1.36.3 → cri-o.amd64.v1.36.3.tar.gz). The bundle includes crio, conmon, pinns, crun.
+resolve_crio() {
+  local k8s="$1"
+  local v="${2:-}"
+  if [[ -z "${v}" || "${v}" == "match" || "${v}" == "latest" ]]; then
+    v="${k8s}"
+  fi
+  case "${v}" in
+    v*) ;;
+    *) v="v${v}" ;;
+  esac
+  local url="https://storage.googleapis.com/cri-o/artifacts/cri-o.${ARCH}.${v}.tar.gz"
+  if ! curl -fsI "${url}" >/dev/null; then
+    echo "CRI-O bundle not found: ${url}" >&2
+    return 1
+  fi
+  echo "${v}"
+}
+
+CRIO_VER="$(resolve_crio "${K8S_VER}" "${CRIO_VER:-match}")"
+
+echo "==> versions: kubelet=${K8S_VER} containerd=${CONTAINERD_VER} runc=${RUNC_VER} cni=${CNI_VER} crio=${CRIO_VER} arch=${ARCH}"
 {
   echo "K8S_VER=${K8S_VER}"
   echo "CONTAINERD_VER=${CONTAINERD_VER}"
   echo "RUNC_VER=${RUNC_VER}"
   echo "CNI_VER=${CNI_VER}"
+  echo "CRIO_VER=${CRIO_VER}"
   echo "ARCH=${ARCH}"
   echo "FETCHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "${OUT}/versions.txt"
@@ -114,6 +139,21 @@ curl -fsSL \
   "https://github.com/opencontainers/runc/releases/download/${RUNC_VER}/runc.${ARCH}" \
   -o "${OUT}/usr/local/bin/runc"
 chmod +x "${OUT}/usr/local/bin/runc"
+
+echo "==> cri-o ${CRIO_VER} (${ARCH})"
+curl -fsSL \
+  "https://storage.googleapis.com/cri-o/artifacts/cri-o.${ARCH}.${CRIO_VER}.tar.gz" \
+  -o "${TMP}/crio.tgz"
+tar -xzf "${TMP}/crio.tgz" -C "${TMP}"
+for b in crio conmon pinns crun; do
+  src="$(find "${TMP}/cri-o" -type f -name "${b}" | head -1)"
+  if [[ -z "${src}" ]]; then
+    echo "cri-o bundle missing ${b}" >&2
+    exit 1
+  fi
+  cp "${src}" "${OUT}/usr/local/bin/${b}"
+  chmod +x "${OUT}/usr/local/bin/${b}"
+done
 
 echo "==> CNI plugins ${CNI_VER} (loopback, bridge, host-local, portmap)"
 curl -fsSL \

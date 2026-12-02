@@ -73,6 +73,7 @@ const defaultForm = {
   vip: '10.1.1.254',
   vip6: 'fd00:1::254',
   cni: 'cilium',
+  container_runtime: 'containerd',
   k8s_version: '',
   max_pods: 250,
   pod_subnet: '10.244.0.0/16',
@@ -555,6 +556,7 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
       vip: ha && mode !== 'ipv6' ? (form.vip || null) : null,
       vip6: ha && mode !== 'ipv4' ? (form.vip6 || null) : null,
       cni: form.cni,
+      container_runtime: form.container_runtime,
       k8s_version: form.k8s_version,
       max_pods: Number(form.max_pods),
       pod_subnet: String(form.pod_subnet || '').trim(),
@@ -691,6 +693,16 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
                 <option value="calico">calico</option>
               </select>
               <p className="hint muted">Cilium installs first after the apiserver is up (needs helm on mgmt).</p>
+            </div>
+            <div className="field">
+              <label>Container runtime</label>
+              <select value={form.container_runtime} onChange={(e) => set('container_runtime', e.target.value)}>
+                <option value="containerd">containerd (default)</option>
+                <option value="cri-o">cri-o</option>
+              </select>
+              <p className="hint muted">
+                cri-o needs a guest image built after fetch-runtime includes the CRI-O bundle. The choice is fixed for the life of the cluster.
+              </p>
             </div>
             <div className="field">
               <label>K8s version</label>

@@ -1,6 +1,7 @@
 const CLUSTER_DEFAULTS = {
   network_mode: 'ipv4',
   cni: 'cilium',
+  container_runtime: 'containerd',
   cp_vmid: 210,
   cp_memory: 4096,
   cp_cores: 2,
@@ -177,6 +178,9 @@ export function generateClusterTerraform({ cluster, addons = [], mgmtUrl, insecu
   if (str(c.vip)) lines.push(attr('vip', tfQuote(c.vip)))
   if (str(c.vip6)) lines.push(attr('vip6', tfQuote(c.vip6)))
   if (str(c.cni) && c.cni !== CLUSTER_DEFAULTS.cni) lines.push(attr('cni', tfQuote(c.cni)))
+  if (str(c.container_runtime) && c.container_runtime !== CLUSTER_DEFAULTS.container_runtime) {
+    lines.push(attr('container_runtime', tfQuote(c.container_runtime)))
+  }
   if (str(c.k8s_version)) lines.push(attr('k8s_version', tfQuote(c.k8s_version)))
   if (c.cp_vmid != null && Number(c.cp_vmid) !== CLUSTER_DEFAULTS.cp_vmid) {
     lines.push(attr('cp_vmid', String(c.cp_vmid)))

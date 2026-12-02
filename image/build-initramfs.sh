@@ -37,6 +37,9 @@ if [[ "${PERTISK_EMBED_RUNTIME:-0}" == "1" ]]; then
     echo "PERTISK_EMBED_RUNTIME=1 but out/runtime missing; run ./image/fetch-runtime.sh" >&2
     exit 1
   fi
+  if [[ ! -x "${OUT}/runtime/usr/local/bin/crio" ]]; then
+    echo "WARNING: crio missing from out/runtime; clusters that select cri-o will not start it. Re-run ./image/fetch-runtime.sh" >&2
+  fi
   # containerd/kubelet are glibc-linked; without the loader they never start
   # and the dashboard reports containerd=absent.
   case "${PERTISK_ARCH:-amd64}" in

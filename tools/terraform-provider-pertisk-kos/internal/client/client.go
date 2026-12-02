@@ -33,6 +33,7 @@ type CreateClusterRequest struct {
 	VIP               *string `json:"vip,omitempty"`
 	VIP6              *string `json:"vip6,omitempty"`
 	CNI               string  `json:"cni,omitempty"`
+	ContainerRuntime  string  `json:"container_runtime,omitempty"`
 	K8sVersion        string  `json:"k8s_version,omitempty"`
 	CPMemory          int64   `json:"cp_memory,omitempty"`
 	CPCores           int64   `json:"cp_cores,omitempty"`
@@ -126,6 +127,7 @@ type Cluster struct {
 	VIP               *string `json:"vip"`
 	VIP6              *string `json:"vip6"`
 	CNI               string  `json:"cni"`
+	ContainerRuntime  string  `json:"container_runtime"`
 	K8sVersion        string  `json:"k8s_version"`
 	CPMemory          int64   `json:"cp_memory"`
 	CPCores           int64   `json:"cp_cores"`

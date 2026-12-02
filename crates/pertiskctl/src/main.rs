@@ -135,6 +135,9 @@ enum Commands {
         /// Public management URL → machine.dashboard.mgmt_url (serial console).
         #[arg(long)]
         mgmt_url: Option<String>,
+        /// CRI written into cluster.containerRuntime (`containerd` or `cri-o`).
+        #[arg(long, default_value = "containerd")]
+        container_runtime: String,
     },
     /// Bootstrap the first control-plane (PKI + static pods).
     Bootstrap {
@@ -202,7 +205,7 @@ enum Commands {
     UpgradeStatus,
     MarkBootGood,
     Logs {
-        /// pertiskd | containerd | kubelet | dmesg | container:<id>
+        /// pertiskd | containerd | crio | kubelet | dmesg | container:<id>
         #[arg(default_value = "pertiskd")]
         service: String,
         #[arg(long, short = 'n', default_value_t = 100)]
@@ -294,6 +297,9 @@ enum GenCommands {
         /// Public management URL → machine.dashboard.mgmt_url (serial console).
         #[arg(long)]
         mgmt_url: Option<String>,
+        /// CRI written into cluster.containerRuntime (`containerd` or `cri-o`).
+        #[arg(long, default_value = "containerd")]
+        container_runtime: String,
     },
 }
 
@@ -695,6 +701,7 @@ async fn main() -> Result<()> {
                     ref vip6,
                     max_pods,
                     ref mgmt_url,
+                    ref container_runtime,
                 },
         }
         | Commands::GenConfig {
@@ -711,7 +718,10 @@ async fn main() -> Result<()> {
             ref vip6,
             max_pods,
             ref mgmt_url,
+            ref container_runtime,
         } => {
+            let container_runtime = pertisk_config::ContainerRuntime::parse(container_runtime)
+                .map_err(anyhow::Error::msg)?;
             let net = GenNetworkOpts {
                 dual_stack,
                 pod_cidr_ipv6: pod_cidr_ipv6
@@ -726,6 +736,7 @@ async fn main() -> Result<()> {
                     .clone()
                     .or_else(|| std::env::var("MGMT_PUBLIC_URL").ok())
                     .filter(|s| !s.trim().is_empty()),
+                container_runtime,
             };
             if controlplanes <= 1 {
                 let gen = gen_config_with_network(

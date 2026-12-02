@@ -329,6 +329,7 @@ mod unix_impl {
     fn refresh_state(services: &mut NodeServices, state: &SharedState) {
         let (cd, kl, cd_pid, kl_pid) = services.status_parts();
         if let Ok(mut st) = state.lock() {
+            st.runtime_name = services.runtime_name.to_string();
             st.set_runtime_status(cd, kl, cd_pid, kl_pid);
         }
     }
@@ -430,6 +431,9 @@ mod unix_impl {
     fn stop_services(services: &mut NodeServices) {
         if let Some(cd) = services.containerd.take() {
             cd.stop();
+        }
+        if let Some(cr) = services.crio.take() {
+            cr.stop();
         }
         if let Some(kl) = services.kubelet.take() {
             kl.stop();

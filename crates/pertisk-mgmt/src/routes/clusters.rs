@@ -67,6 +67,8 @@ pub struct ClusterOut {
     pub vip: Option<String>,
     pub vip6: Option<String>,
     pub cni: String,
+    /// `containerd` or `cri-o`. Chosen when the cluster is created.
+    pub container_runtime: String,
     pub k8s_version: String,
     pub cp_memory: i64,
     pub cp_cores: i64,
@@ -102,6 +104,9 @@ struct CreateCluster {
     vip6: Option<String>,
     #[serde(default = "default_cni")]
     cni: String,
+    /// `containerd` (default) or `cri-o`.
+    #[serde(default = "default_container_runtime")]
+    container_runtime: String,
     #[serde(default = "default_k8s")]
     k8s_version: String,
     #[serde(default = "default_cp_mem")]
@@ -193,6 +198,18 @@ fn default_true() -> bool {
     true
 }
 
+fn default_container_runtime() -> String {
+    "containerd".into()
+}
+
+fn normalize_container_runtime(raw: &str) -> Result<&'static str, &'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "containerd" => Ok("containerd"),
+        "cri-o" | "crio" => Ok("cri-o"),
+        _ => Err("container_runtime must be containerd|cri-o"),
+    }
+}
+
 fn map_cluster_insert_err(e: sqlx::Error, name: &str) -> AppError {
     let msg = e.to_string();
     if msg.contains("UNIQUE") {
@@ -215,7 +232,8 @@ SELECT c.id, c.name, c.provider_id,
        p.name as provider_name,
        COALESCE(p.kind, 'proxmox') as provider_kind,
        p.url as provider_url, p.node as provider_node,
-       c.status, c.controlplanes, c.workers, c.vip, c.vip6, c.cni, c.k8s_version,
+       c.status, c.controlplanes, c.workers, c.vip, c.vip6, c.cni,
+       COALESCE(c.container_runtime, 'containerd') as container_runtime, c.k8s_version,
        c.cp_memory, c.cp_cores, c.cp_disk_gb, c.worker_memory, c.worker_cores, c.worker_disk_gb,
        c.cp_vmid, c.endpoint, c.error, COALESCE(c.network_mode, 'ipv4') as network_mode,
        COALESCE(c.max_pods, 250) as max_pods,
@@ -498,6 +516,10 @@ async fn create(
     if body.workers < 0 {
         return Err(AppError::bad("workers must be >= 0"));
     }
+    let container_runtime = match normalize_container_runtime(&body.container_runtime) {
+        Ok(v) => v,
+        Err(msg) => return Err(AppError::bad(msg)),
+    };
     if body.max_pods < 1 || body.max_pods > 1000 {
         return Err(AppError::bad("max_pods must be between 1 and 1000"));
     }
@@ -613,11 +635,11 @@ async fn create(
     let now = db::now_rfc3339();
     sqlx::query(
         r#"INSERT INTO clusters
-           (id, name, provider_id, status, controlplanes, workers, vip, vip6, cni, k8s_version,
+           (id, name, provider_id, status, controlplanes, workers, vip, vip6, cni, container_runtime, k8s_version,
             cp_memory, cp_cores, cp_disk_gb, worker_memory, worker_cores, worker_disk_gb, cp_vmid,
             network_mode, max_pods, arch, pod_subnet, service_subnet, pod_subnet_ipv6, service_subnet_ipv6,
             created_at, updated_at)
-           VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+           VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&id)
     .bind(name)
@@ -627,6 +649,7 @@ async fn create(
     .bind(&vip)
     .bind(&vip6)
     .bind(&body.cni)
+    .bind(container_runtime)
     .bind(&body.k8s_version)
     .bind(body.cp_memory)
     .bind(body.cp_cores)

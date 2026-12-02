@@ -59,6 +59,8 @@ pub struct GenNetworkOpts {
     pub max_pods: Option<u32>,
     /// Public mgmt URL for `machine.dashboard.mgmt_url` (serial console).
     pub mgmt_url: Option<String>,
+    /// CRI written into `cluster.containerRuntime`.
+    pub container_runtime: pertisk_config::ContainerRuntime,
 }
 
 impl Default for GenNetworkOpts {
@@ -70,6 +72,7 @@ impl Default for GenNetworkOpts {
             vip6: None,
             max_pods: None,
             mgmt_url: None,
+            container_runtime: pertisk_config::ContainerRuntime::Containerd,
         }
     }
 }
@@ -130,6 +133,7 @@ fn base_cluster(
         kubernetes_version: Some(kubernetes_version.into()),
         pod_cidr: None,
         cni: CniMode::None,
+        container_runtime: net.container_runtime,
         cert_sans,
     }
 }

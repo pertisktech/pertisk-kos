@@ -250,6 +250,52 @@ pub struct Install {
     pub wipe: bool,
 }
 
+/// CRI implementation kubelet talks to. Default is containerd.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContainerRuntime {
+    #[default]
+    Containerd,
+    #[serde(alias = "crio", alias = "cri_o")]
+    CriO,
+}
+
+impl ContainerRuntime {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Containerd => "containerd",
+            Self::CriO => "cri-o",
+        }
+    }
+
+    pub fn is_containerd(&self) -> bool {
+        matches!(self, Self::Containerd)
+    }
+
+    pub fn is_crio(&self) -> bool {
+        matches!(self, Self::CriO)
+    }
+
+    /// Kubelet `--container-runtime-endpoint` for this runtime.
+    pub fn cri_socket(self) -> &'static str {
+        match self {
+            Self::Containerd => "unix:///run/containerd/containerd.sock",
+            Self::CriO => "unix:///run/crio/crio.sock",
+        }
+    }
+
+    /// Accept `containerd`, `cri-o`, and `crio`.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "containerd" => Ok(Self::Containerd),
+            "cri-o" | "crio" | "cri_o" => Ok(Self::CriO),
+            other => Err(format!(
+                "container runtime must be containerd|cri-o (got {other})"
+            )),
+        }
+    }
+}
+
 /// Cluster networking (`cluster.network`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ClusterNetwork {
@@ -325,6 +371,14 @@ pub struct Cluster {
     /// Pod networking mode: `bridge` (built-in) or `none` (Flannel/Cilium/etc.).
     #[serde(default)]
     pub cni: CniMode,
+    /// CRI for this cluster: `containerd` (default) or `cri-o`.
+    /// Chosen at create time. A joined node does not switch runtimes in place.
+    #[serde(
+        default,
+        rename = "containerRuntime",
+        skip_serializing_if = "ContainerRuntime::is_containerd"
+    )]
+    pub container_runtime: ContainerRuntime,
     /// Extra apiserver (and etcd) certificate SANs — VIP, extra DNS names, CP IPs.
     #[serde(default, rename = "certSANs", skip_serializing_if = "Vec::is_empty")]
     pub cert_sans: Vec<String>,
@@ -1081,6 +1135,43 @@ cluster:
 "#;
         let cfg = MachineConfig::from_yaml(yaml).unwrap();
         assert_eq!(cfg.cluster.unwrap().cni, CniMode::None);
+    }
+
+    #[test]
+    fn parses_container_runtime() {
+        let yaml = r#"
+version: v1alpha1
+machine:
+  type: worker
+cluster:
+  endpoint: https://192.168.1.10:6443
+  containerRuntime: cri-o
+"#;
+        let cfg = MachineConfig::from_yaml(yaml).unwrap();
+        let cluster = cfg.cluster.unwrap();
+        assert_eq!(cluster.container_runtime, ContainerRuntime::CriO);
+        assert_eq!(
+            cluster.container_runtime.cri_socket(),
+            "unix:///run/crio/crio.sock"
+        );
+        assert_eq!(
+            ContainerRuntime::parse("crio").unwrap(),
+            ContainerRuntime::CriO
+        );
+        assert!(ContainerRuntime::parse("docker").is_err());
+
+        let legacy = r#"
+version: v1alpha1
+machine:
+  type: worker
+cluster:
+  endpoint: https://192.168.1.10:6443
+"#;
+        let cfg = MachineConfig::from_yaml(legacy).unwrap();
+        assert_eq!(
+            cfg.cluster.unwrap().container_runtime,
+            ContainerRuntime::Containerd
+        );
     }
 
     #[test]

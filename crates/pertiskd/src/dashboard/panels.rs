@@ -267,7 +267,12 @@ fn draw_node(frame: &mut Frame, area: Rect, snap: &StatusSnapshot, skin: &Skin) 
             label("READY      ", theme),
             Span::styled(ready, theme.ready_style(snap.ready)),
         ]),
-        service_line("CONTAINERD ", &snap.containerd, snap.containerd_pid, theme),
+        service_line(
+            &format!("{:<11}", snap.runtime_label()),
+            &snap.containerd,
+            snap.containerd_pid,
+            theme,
+        ),
         service_line("KUBELET    ", &snap.kubelet, snap.kubelet_pid, theme),
     ];
     // TOP only — NETWORK's title rule separates the bands (no orphan `---`).
@@ -518,7 +523,7 @@ fn draw_compact_summary(frame: &mut Frame, area: Rect, snap: &StatusSnapshot, sk
             value(snap.cni.clone(), theme),
         ]),
         Line::from(vec![
-            label("SERVICES   containerd ", theme),
+            label(&format!("SERVICES   {} ", snap.runtime_label()), theme),
             Span::styled(
                 format!("[{}]", snap.containerd),
                 theme.status_style(&snap.containerd),

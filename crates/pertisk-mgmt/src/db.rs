@@ -82,6 +82,7 @@ pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
             vip TEXT,
             vip6 TEXT,
             cni TEXT NOT NULL DEFAULT 'cilium',
+            container_runtime TEXT NOT NULL DEFAULT 'containerd',
             k8s_version TEXT NOT NULL DEFAULT 'v1.36.3',
             cp_memory INTEGER NOT NULL DEFAULT 4096,
             cp_cores INTEGER NOT NULL DEFAULT 2,
@@ -200,6 +201,11 @@ pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
     .context("migrate")?;
 
     // Additive columns for existing DBs (ignore if already present).
+    let _ = sqlx::query(
+        "ALTER TABLE clusters ADD COLUMN container_runtime TEXT NOT NULL DEFAULT 'containerd'",
+    )
+    .execute(pool)
+    .await;
     let _ =
         sqlx::query("ALTER TABLE clusters ADD COLUMN network_mode TEXT NOT NULL DEFAULT 'ipv4'")
             .execute(pool)

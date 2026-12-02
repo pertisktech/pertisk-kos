@@ -598,6 +598,7 @@ fn run() -> Result<()> {
     {
         let (cd, kl, cd_pid, kl_pid) = services.status_parts();
         if let Ok(mut st) = api_state.lock() {
+            st.runtime_name = services.runtime_name.to_string();
             st.set_runtime_status(cd, kl, cd_pid, kl_pid);
         }
     }
@@ -628,6 +629,9 @@ fn run() -> Result<()> {
         );
         if let Some(cd) = services.containerd.take() {
             cd.stop();
+        }
+        if let Some(cr) = services.crio.take() {
+            cr.stop();
         }
         if let Some(kl) = services.kubelet.take() {
             kl.stop();

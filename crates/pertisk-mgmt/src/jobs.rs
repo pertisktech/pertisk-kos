@@ -1298,7 +1298,8 @@ async fn run_create_cluster(
     let p: serde_json::Value = serde_json::from_str(payload)?;
 
     let cluster = sqlx::query_as::<_, ClusterRow>(
-        r#"SELECT id, name, provider_id, controlplanes, workers, vip, vip6, cni, k8s_version,
+        r#"SELECT id, name, provider_id, controlplanes, workers, vip, vip6, cni,
+                  COALESCE(container_runtime, 'containerd') as container_runtime, k8s_version,
                   cp_memory, cp_cores, cp_disk_gb, worker_memory, worker_cores, worker_disk_gb, cp_vmid,
                   COALESCE(network_mode, 'ipv4') as network_mode,
                   COALESCE(max_pods, 250) as max_pods,
@@ -1365,6 +1366,8 @@ async fn run_create_cluster(
         .arg(cluster.workers.to_string())
         .arg("--cni")
         .arg(&cluster.cni)
+        .arg("--container-runtime")
+        .arg(&cluster.container_runtime)
         .arg("--cp-vmid")
         .arg(cp_vmid.to_string())
         .arg("--cp-memory")
@@ -2678,7 +2681,8 @@ async fn run_add_node(
         .clamp(1, 16);
 
     let cluster = sqlx::query_as::<_, ClusterRow>(
-        r#"SELECT id, name, provider_id, controlplanes, workers, vip, vip6, cni, k8s_version,
+        r#"SELECT id, name, provider_id, controlplanes, workers, vip, vip6, cni,
+                  COALESCE(container_runtime, 'containerd') as container_runtime, k8s_version,
                   cp_memory, cp_cores, cp_disk_gb, worker_memory, worker_cores, worker_disk_gb, cp_vmid,
                   COALESCE(network_mode, 'ipv4') as network_mode,
                   COALESCE(max_pods, 250) as max_pods,
@@ -3112,7 +3116,8 @@ async fn run_adopt_node(
         .map(str::to_string);
 
     let cluster = sqlx::query_as::<_, ClusterRow>(
-        r#"SELECT id, name, provider_id, controlplanes, workers, vip, vip6, cni, k8s_version,
+        r#"SELECT id, name, provider_id, controlplanes, workers, vip, vip6, cni,
+                  COALESCE(container_runtime, 'containerd') as container_runtime, k8s_version,
                   cp_memory, cp_cores, cp_disk_gb, worker_memory, worker_cores, worker_disk_gb, cp_vmid,
                   COALESCE(network_mode, 'ipv4') as network_mode,
                   COALESCE(max_pods, 250) as max_pods,
@@ -6050,6 +6055,7 @@ struct ClusterRow {
     vip: Option<String>,
     vip6: Option<String>,
     cni: String,
+    container_runtime: String,
     k8s_version: String,
     cp_memory: i64,
     cp_cores: i64,

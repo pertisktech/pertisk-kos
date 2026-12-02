@@ -87,6 +87,7 @@ POD_SUBNET_IPV6="${POD_SUBNET_IPV6:-2001:db8:10:0::/56}"
 SERVICE_SUBNET_IPV6="${SERVICE_SUBNET_IPV6:-2001:db8:96:1::/112}"
 K8S_VER="${K8S_VER:-v1.36.3}"
 CNI="${CNI:-cilium}"          # cilium | calico | flannel | none
+CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-containerd}"  # containerd | cri-o
 CALICO_VERSION="${CALICO_VERSION:-v3.29.3}"
 # Guest arch: ARCH / PERTISK_ARCH (amd64|arm64). Default amd64.
 ARCH="${PERTISK_ARCH:-${ARCH:-amd64}}"
@@ -151,6 +152,7 @@ Flags:
   --cluster NAME      Kubernetes / hostname prefix (default ${CLUSTER_NAME})
   --arch amd64|arm64  guest arch (default ${ARCH}; env ARCH/PERTISK_ARCH)
   --cni NAME          cilium|calico|flannel|none (default ${CNI})
+  --container-runtime NAME  containerd|cri-o (default ${CONTAINER_RUNTIME})
   --k8s VER           kubernetesVersion for gen config (default ${K8S_VER})
   --max-pods N        kubelet maxPods (machine.kubelet.extraConfig.maxPods)
   --pod-subnet CIDR   IPv4 pod CIDR (default ${POD_SUBNET})
@@ -208,6 +210,7 @@ while [[ $# -gt 0 ]]; do
     --cluster) CLUSTER_NAME="$2"; shift 2 ;;
     --arch) ARCH="$2"; shift 2 ;;
     --cni) CNI="$2"; shift 2 ;;
+    --container-runtime) CONTAINER_RUNTIME="$2"; shift 2 ;;
     --k8s) K8S_VER="$2"; shift 2 ;;
     --max-pods) MAX_PODS="$2"; shift 2 ;;
     --pod-subnet) POD_SUBNET="$2"; shift 2 ;;
@@ -2083,6 +2086,17 @@ step_cluster() {
   )
   if [[ -n "$MAX_PODS" ]]; then
     gen_args+=(--max-pods "$MAX_PODS")
+  fi
+  case "${CONTAINER_RUNTIME}" in
+    containerd) ;;
+    cri-o|crio) CONTAINER_RUNTIME=cri-o ;;
+    *) die "unknown --container-runtime=${CONTAINER_RUNTIME} (use containerd|cri-o)" ;;
+  esac
+  if "$CTL" gen config --help 2>&1 | grep -q -- '--container-runtime'; then
+    gen_args+=(--container-runtime "$CONTAINER_RUNTIME")
+    log "container runtime=${CONTAINER_RUNTIME}"
+  elif [[ "$CONTAINER_RUNTIME" != "containerd" ]]; then
+    die "pertiskctl has no --container-runtime; upgrade pertiskctl before selecting cri-o"
   fi
   if [[ -n "${MGMT_PUBLIC_URL:-}" ]]; then
     if "$CTL" gen config --help 2>&1 | grep -q -- '--mgmt-url'; then

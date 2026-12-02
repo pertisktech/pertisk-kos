@@ -146,6 +146,8 @@ copy_to "qemu-ga" "${OUT}/usr/bin" || true
 # mount/umount → bin/
 copy_to "mount" "${OUT}/bin" || true
 copy_to "umount" "${OUT}/bin" || true
+# CNI (bridge/portmap) and CRI-O enter the pod netns via util-linux nsenter.
+copy_to "nsenter" "${OUT}/usr/bin" || true
 
 # ip → sbin/
 copy_to "ip" "${OUT}/sbin" || true
@@ -224,7 +226,7 @@ fi
 echo "==> verifying"
 fail=0
 for f in "${OUT}/usr/sbin/sgdisk" "${OUT}/usr/bin/qemu-ga" \
-         "${OUT}/bin/mount" "${OUT}/bin/umount" "${OUT}/sbin/ip" \
+         "${OUT}/bin/mount" "${OUT}/bin/umount" "${OUT}/usr/bin/nsenter" "${OUT}/sbin/ip" \
          "${OUT}/usr/sbin/xtables-legacy-multi" \
          "${OUT}/etc/ssl/certs/ca-certificates.crt"; do
   if [ ! -e "$f" ]; then

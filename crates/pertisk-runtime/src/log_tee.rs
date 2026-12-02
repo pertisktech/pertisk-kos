@@ -42,6 +42,10 @@ pub fn containerd_log_path() -> PathBuf {
     PathBuf::from("/var/log/containerd.log")
 }
 
+pub fn crio_log_path() -> PathBuf {
+    PathBuf::from("/var/log/crio.log")
+}
+
 pub fn ensure_var_log() {
     let _ = std::fs::create_dir_all("/var/log");
 }

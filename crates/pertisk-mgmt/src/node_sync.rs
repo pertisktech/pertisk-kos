@@ -362,8 +362,10 @@ pub fn parse_container_runtime(raw: &str) -> Option<String> {
     if s.is_empty() {
         return None;
     }
-    if let Some(v) = s.strip_prefix("containerd://") {
-        return nonempty(v);
+    for prefix in ["containerd://", "cri-o://", "crio://"] {
+        if let Some(v) = s.strip_prefix(prefix) {
+            return nonempty(v);
+        }
     }
     Some(s.to_string())
 }
@@ -1064,7 +1066,7 @@ lab-ha-wk-1   Ready    <none>          42s   v1.36.2   10.1.1.134    <none>
         );
         assert_eq!(
             parse_container_runtime("cri-o://1.32.0").as_deref(),
-            Some("cri-o://1.32.0")
+            Some("1.32.0")
         );
         assert_eq!(parse_container_runtime("").as_deref(), None);
     }

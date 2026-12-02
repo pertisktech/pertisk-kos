@@ -42,6 +42,7 @@ type clusterModel struct {
 	VIP               types.String `tfsdk:"vip"`
 	VIP6              types.String `tfsdk:"vip6"`
 	CNI               types.String `tfsdk:"cni"`
+	ContainerRuntime  types.String `tfsdk:"container_runtime"`
 	K8sVersion        types.String `tfsdk:"k8s_version"`
 	CPMemory          types.Int64  `tfsdk:"cp_memory"`
 	CPCores           types.Int64  `tfsdk:"cp_cores"`
@@ -140,6 +141,15 @@ func (r *clusterResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional: true,
 				Computed: true,
 				Default:  stringdefault.StaticString("cilium"),
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
+			},
+			"container_runtime": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString("containerd"),
+				MarkdownDescription: "CRI for the cluster: `containerd` (default) or `cri-o`. Chosen at create. Forces new resource.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
@@ -337,24 +347,25 @@ func (r *clusterResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 
 	apiReq := client.CreateClusterRequest{
-		Name:          plan.Name.ValueString(),
-		ProviderID:    plan.ProviderID.ValueString(),
-		Controlplanes: plan.Controlplanes.ValueInt64(),
-		Workers:       plan.Workers.ValueInt64(),
-		NetworkMode:   plan.NetworkMode.ValueString(),
-		CNI:           plan.CNI.ValueString(),
-		K8sVersion:    plan.K8sVersion.ValueString(),
-		CPMemory:      plan.CPMemory.ValueInt64(),
-		CPCores:       plan.CPCores.ValueInt64(),
-		CPDiskGB:      plan.CPDiskGB.ValueInt64(),
-		WorkerMemory:  plan.WorkerMemory.ValueInt64(),
-		WorkerCores:   plan.WorkerCores.ValueInt64(),
-		WorkerDiskGB:  plan.WorkerDiskGB.ValueInt64(),
-		CPVMID:        plan.CPVMID.ValueInt64(),
-		MaxPods:       plan.MaxPods.ValueInt64(),
-		PodSubnet:     plan.PodSubnet.ValueString(),
-		ServiceSubnet: plan.ServiceSubnet.ValueString(),
-		ReuseAddons:   true,
+		Name:             plan.Name.ValueString(),
+		ProviderID:       plan.ProviderID.ValueString(),
+		Controlplanes:    plan.Controlplanes.ValueInt64(),
+		Workers:          plan.Workers.ValueInt64(),
+		NetworkMode:      plan.NetworkMode.ValueString(),
+		CNI:              plan.CNI.ValueString(),
+		ContainerRuntime: plan.ContainerRuntime.ValueString(),
+		K8sVersion:       plan.K8sVersion.ValueString(),
+		CPMemory:         plan.CPMemory.ValueInt64(),
+		CPCores:          plan.CPCores.ValueInt64(),
+		CPDiskGB:         plan.CPDiskGB.ValueInt64(),
+		WorkerMemory:     plan.WorkerMemory.ValueInt64(),
+		WorkerCores:      plan.WorkerCores.ValueInt64(),
+		WorkerDiskGB:     plan.WorkerDiskGB.ValueInt64(),
+		CPVMID:           plan.CPVMID.ValueInt64(),
+		MaxPods:          plan.MaxPods.ValueInt64(),
+		PodSubnet:        plan.PodSubnet.ValueString(),
+		ServiceSubnet:    plan.ServiceSubnet.ValueString(),
+		ReuseAddons:      true,
 	}
 	if !plan.ReuseAddons.IsNull() && !plan.ReuseAddons.IsUnknown() {
 		apiReq.ReuseAddons = plan.ReuseAddons.ValueBool()
@@ -640,6 +651,11 @@ func (r *clusterResource) flatten(cl *client.Cluster, m *clusterModel) {
 	m.Workers = types.Int64Value(cl.Workers)
 	m.NetworkMode = types.StringValue(cl.NetworkMode)
 	m.CNI = types.StringValue(cl.CNI)
+	if cl.ContainerRuntime == "" {
+		m.ContainerRuntime = types.StringValue("containerd")
+	} else {
+		m.ContainerRuntime = types.StringValue(cl.ContainerRuntime)
+	}
 	m.K8sVersion = types.StringValue(cl.K8sVersion)
 	m.CPMemory = types.Int64Value(cl.CPMemory)
 	m.CPCores = types.Int64Value(cl.CPCores)

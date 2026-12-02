@@ -43,6 +43,8 @@ pub struct StatusSnapshot {
     pub service_subnet: String,
     /// From `cluster.kubernetesVersion`, or `-`.
     pub kubernetes_version: String,
+    /// `containerd` or `cri-o`.
+    pub runtime_name: String,
     pub containerd: String,
     pub containerd_pid: u32,
     pub kubelet: String,
@@ -68,6 +70,15 @@ impl StatusSnapshot {
             &self.dns
         }
     }
+
+    /// Short label for the selected CRI on the serial console.
+    pub fn runtime_label(&self) -> &'static str {
+        if self.runtime_name == "cri-o" {
+            "CRI-O"
+        } else {
+            "CONTAINERD"
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -91,6 +102,11 @@ impl StatusSnapshot {
             snap.version = st.version.clone();
             snap.ready = st.ready;
             snap.message = st.message.clone();
+            snap.runtime_name = if st.runtime_name.is_empty() {
+                "containerd".into()
+            } else {
+                st.runtime_name.clone()
+            };
             snap.containerd = st.containerd.clone();
             snap.containerd_pid = st.containerd_pid;
             snap.kubelet = st.kubelet.clone();
@@ -130,6 +146,7 @@ impl StatusSnapshot {
                     .clone()
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "-".into());
+                snap.runtime_name = cluster.container_runtime.as_str().to_string();
             } else {
                 snap.cluster_endpoint = "(none)".into();
                 snap.cni = "-".into();

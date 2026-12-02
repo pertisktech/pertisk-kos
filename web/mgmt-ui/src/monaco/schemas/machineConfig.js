@@ -264,6 +264,11 @@ export const machineConfigSchema = {
           enum: ['bridge', 'none'],
           description: 'Pod networking: bridge (built-in) or none (Flannel/Cilium/etc.).',
         },
+        containerRuntime: {
+          type: 'string',
+          enum: ['containerd', 'cri-o'],
+          description: 'CRI for this cluster. Default containerd. cri-o is chosen when the cluster is created.',
+        },
         certSANs: {
           type: 'array',
           items: { type: 'string' },

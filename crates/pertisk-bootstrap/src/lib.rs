@@ -1410,6 +1410,25 @@ mod tests {
     }
 
     #[test]
+    fn gen_config_crio_emits_container_runtime() {
+        let net = GenNetworkOpts {
+            container_runtime: pertisk_config::ContainerRuntime::CriO,
+            ..Default::default()
+        };
+        let g = gen_config_with_network(
+            "lab",
+            "https://10.1.1.10:6443",
+            DEFAULT_K8S_VERSION,
+            DEFAULT_POD_SUBNET,
+            DEFAULT_SERVICE_SUBNET,
+            &net,
+        )
+        .unwrap();
+        assert!(g.controlplane_yaml.contains("containerRuntime: cri-o"));
+        assert!(g.worker_yaml.contains("containerRuntime: cri-o"));
+    }
+
+    #[test]
     fn patch_worker_ca_fills_builtin_dashboard() {
         let yaml = r#"
 version: v1alpha1

@@ -161,7 +161,7 @@ fn parse_health_line(line: &str) -> HealthOut {
         if let Some((k, v)) = part.split_once('=') {
             match k {
                 "ready" => ready = Some(v == "true" || v == "1"),
-                "containerd" => containerd = Some(v.to_string()),
+                "containerd" | "cri-o" => containerd = Some(v.to_string()),
                 "kubelet" => kubelet = Some(v.to_string()),
                 _ => {}
             }
@@ -390,7 +390,7 @@ pub struct NodeLogsOut {
     pub error: Option<String>,
 }
 
-const ALLOWED_LOG_SERVICES: &[&str] = &["pertiskd", "containerd", "kubelet", "dmesg"];
+const ALLOWED_LOG_SERVICES: &[&str] = &["pertiskd", "containerd", "crio", "kubelet", "dmesg"];
 
 /// Tail guest logs via `pertiskctl logs`.
 pub async fn fetch_logs(state: &AppState, node: &NodeOut, service: &str, tail: u32) -> NodeLogsOut {
@@ -503,6 +503,8 @@ mod tests {
         assert_eq!(h.kubelet.as_deref(), Some("up"));
         assert_eq!(h.message.as_deref(), Some("all good"));
         assert!(h.error.is_none());
+        let crio = parse_health_line("ready=true cri-o=up kubelet=up — cri");
+        assert_eq!(crio.containerd.as_deref(), Some("up"));
     }
 
     #[test]

@@ -1317,7 +1317,7 @@ export default function ClusterDetail() {
         </div>
         <div className="stat">
           <div className="label">CNI / K8s</div>
-          <div className="value sm">{c.cni} · {c.k8s_version}</div>
+          <div className="value sm">{c.cni} · {c.container_runtime || 'containerd'} · {c.k8s_version}</div>
         </div>
       </div>
       </div>
@@ -1428,6 +1428,7 @@ export default function ClusterDetail() {
                   <dl className="kv">
                     <div><dt>Mode</dt><dd>{netLabel}</dd></div>
                     <div><dt>CNI</dt><dd>{c.cni}</dd></div>
+                    <div><dt>Runtime</dt><dd>{c.container_runtime || 'containerd'}</dd></div>
                     <div>
                       <dt>Pod CIDRs</dt>
                       <dd className="mono-inline">

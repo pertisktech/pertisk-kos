@@ -13,7 +13,7 @@ use crate::containers;
 
 #[derive(Debug, Error)]
 pub enum LogsError {
-    #[error("unknown service '{0}' (want pertiskd|containerd|kubelet|dmesg|container:<id>)")]
+    #[error("unknown service '{0}' (want pertiskd|containerd|crio|kubelet|dmesg|container:<id>)")]
     UnknownService(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
@@ -44,6 +44,7 @@ pub fn log_file_path(state_root: &Path, service: &str) -> Option<PathBuf> {
     match service {
         "pertiskd" => Some(state_root.join("log/pertiskd.log")),
         "containerd" => Some(PathBuf::from("/var/log/containerd.log")),
+        "crio" | "cri-o" => Some(PathBuf::from("/var/log/crio.log")),
         "kubelet" => Some(PathBuf::from("/var/log/kubelet.log")),
         _ => None,
     }
@@ -57,7 +58,7 @@ pub fn tail_logs(state_root: &Path, service: &str, tail_lines: u32) -> Result<Lo
     }
     match service {
         "dmesg" => tail_dmesg(n),
-        "pertiskd" | "containerd" | "kubelet" => {
+        "pertiskd" | "containerd" | "crio" | "cri-o" | "kubelet" => {
             let path = log_file_path(state_root, service).expect("file-backed service");
             tail_file_or_empty(service, &path, n)
         }
@@ -78,7 +79,7 @@ pub fn follow_source(state_root: &Path, service: &str) -> Result<FollowSource, L
     }
     match service {
         "dmesg" => Ok(FollowSource::Dmesg),
-        "pertiskd" | "containerd" | "kubelet" => {
+        "pertiskd" | "containerd" | "crio" | "cri-o" | "kubelet" => {
             let path = log_file_path(state_root, service).expect("file-backed service");
             Ok(if path.exists() {
                 FollowSource::File { path }

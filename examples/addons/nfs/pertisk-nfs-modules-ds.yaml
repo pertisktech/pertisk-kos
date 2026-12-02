@@ -33,7 +33,7 @@ spec:
             - |
               set +e
               apk add --no-cache kmod >/dev/null
-              M=/host/lib/pertisk/modules
+              M=/lib/pertisk/modules
               for m in netfs fscache sunrpc grace lockd auth_rpcgss nfs nfsv2 nfsv3 nfsv4; do
                 [ -f "$M/$m.ko" ] || { echo "missing $m"; continue; }
                 insmod "$M/$m.ko" 2>/dev/null || true
@@ -41,9 +41,15 @@ spec:
               echo "filesystems:"; grep nfs /proc/filesystems || echo NONE
               sleep infinity
           volumeMounts:
-            - name: host
-              mountPath: /host
+            - name: modules
+              mountPath: /lib/pertisk/modules
+              readOnly: true
       volumes:
-        - name: host
+        # Mount the module dir only. hostPath "/" covers CRI-O's storage root,
+        # so CRI-O upgrades it to HostToContainer and then rejects this
+        # initramfs root: path "/" is mounted on "/" but it is not a shared
+        # or slave mount. "/" stays private so Cilium cannot umount host /proc.
+        - name: modules
           hostPath:
-            path: /
+            path: /lib/pertisk/modules
+            type: Directory

@@ -19,7 +19,7 @@ import ColorLogViewer from '../components/ColorLogViewer'
 import { useMgmtRefresh } from '../hooks/useMgmtEvents'
 
 const MAX_POINTS = 60
-const LOG_SERVICES = ['pertiskd', 'containerd', 'kubelet', 'dmesg']
+const LOG_SERVICES = ['pertiskd', 'containerd', 'crio', 'kubelet', 'dmesg']
 const LOG_TAIL = 200
 
 function formatHw(node) {
@@ -279,7 +279,7 @@ export default function NodeDetail() {
             <div className="value mono-inline">{node.kernel_version || '—'}</div>
           </div>
           <div className="stat">
-            <div className="label">containerd</div>
+            <div className="label">Runtime</div>
             <div className="value mono-inline">{node.container_runtime || '—'}</div>
           </div>
           <div className="stat">
@@ -301,7 +301,7 @@ export default function NodeDetail() {
               value={health?.ready == null ? null : health.ready ? 'yes' : 'no'}
             />
             <HealthPill
-              label="containerd"
+              label="runtime"
               ok={healthOk(health?.containerd)}
               value={health?.containerd}
             />

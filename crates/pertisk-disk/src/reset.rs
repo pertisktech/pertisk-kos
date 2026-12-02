@@ -93,6 +93,8 @@ pub fn soft_reset(state_root: &Path) -> Result<SoftResetResult, ResetError> {
             "log/containers",
             "log/kubelet.log",
             "log/containerd.log",
+            "log/crio.log",
+            "log/crio",
         ] {
             let p = PathBuf::from("/var").join(rel);
             match remove_path(&p) {
