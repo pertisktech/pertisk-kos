@@ -588,7 +588,7 @@ pub enum CniMode {
     /// Write bridge + host-local + portmap under `/etc/cni/net.d`.
     #[default]
     Bridge,
-    /// Only loopback; expect a cluster CNI DaemonSet (Flannel, Cilium, …).
+    /// No built-in network. A cluster CNI DaemonSet (Cilium, Flannel, …) owns `/etc/cni/net.d`.
     None,
 }
 

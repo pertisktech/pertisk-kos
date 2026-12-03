@@ -22,7 +22,11 @@ pub fn ensure_cni_mode(
     pod_cidr: &str,
 ) -> Result<(), KubeletError> {
     paths.ensure_dirs()?;
-    write_loopback_conf(&paths.cni_conf.join(LOOPBACK_CONF))?;
+    // A standalone loopback file is a full CNI network. CRI-O picks the
+    // lexicographically first config. On reboot that file exists before Cilium
+    // writes `05-cilium.conflist`, sandbox create succeeds, and the pod IP
+    // stays 127.0.0.1/::1. Loopback belongs inside the real conflist instead.
+    remove_if_present(&paths.cni_conf.join(LOOPBACK_CONF))?;
     enable_ip_forward();
 
     match mode {
@@ -32,17 +36,12 @@ pub fn ensure_cni_mode(
             tracing::info!(
                 conf = %paths.cni_conf.display(),
                 pod_cidr,
-                "ensured CNI configs (bridge + loopback)"
+                "ensured CNI config (bridge + loopback plugin)"
             );
         }
         CniMode::None => {
             // Remove built-in bridge so cluster CNI (Flannel/Cilium) owns net.d.
-            let bridge = paths.cni_conf.join(BRIDGE_CONFLIST);
-            if bridge.exists() {
-                fs::remove_file(&bridge)?;
-                #[cfg(not(tarpaulin))]
-                tracing::info!(path = %bridge.display(), "removed built-in bridge CNI config");
-            }
+            remove_if_present(&paths.cni_conf.join(BRIDGE_CONFLIST))?;
             #[cfg(not(tarpaulin))]
             tracing::info!(
                 conf = %paths.cni_conf.display(),
@@ -63,18 +62,12 @@ pub fn ensure_loopback_cni(paths: &KubeletPaths) -> Result<(), KubeletError> {
     ensure_cni(paths, DEFAULT_POD_CIDR)
 }
 
-fn write_loopback_conf(path: &Path) -> Result<(), KubeletError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+fn remove_if_present(path: &Path) -> Result<(), KubeletError> {
+    if path.exists() {
+        fs::remove_file(path)?;
+        #[cfg(not(tarpaulin))]
+        tracing::info!(path = %path.display(), "removed standalone CNI config");
     }
-    let body = r#"{
-  "cniVersion": "1.0.0",
-  "name": "lo",
-  "type": "loopback"
-}
-"#;
-    let mut f = fs::File::create(path)?;
-    f.write_all(body.as_bytes())?;
     Ok(())
 }
 
@@ -104,6 +97,9 @@ fn write_bridge_conflist(path: &Path, pod_cidr: &str) -> Result<(), KubeletError
     {{
       "type": "portmap",
       "capabilities": {{ "portMappings": true }}
+    }},
+    {{
+      "type": "loopback"
     }}
   ]
 }}
@@ -133,23 +129,28 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let paths = KubeletPaths::with_prefix(&dir);
         ensure_cni(&paths, "10.244.1.0/24").unwrap();
-        assert!(paths.cni_conf.join(LOOPBACK_CONF).exists());
+        assert!(!paths.cni_conf.join(LOOPBACK_CONF).exists());
         let bridge = fs::read_to_string(paths.cni_conf.join(BRIDGE_CONFLIST)).unwrap();
         assert!(bridge.contains("10.244.1.0/24"));
         assert!(bridge.contains("\"type\": \"bridge\""));
+        assert!(bridge.contains("\"type\": \"loopback\""));
     }
 
     #[test]
-    fn none_removes_bridge() {
+    fn none_removes_bridge_and_standalone_loopback() {
         let dir = std::env::temp_dir().join(format!("pertisk-cni-none-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let paths = KubeletPaths::with_prefix(&dir);
+        fs::create_dir_all(&paths.cni_conf).unwrap();
+        fs::write(paths.cni_conf.join(LOOPBACK_CONF), "{}\n").unwrap();
         ensure_cni_mode(&paths, CniMode::Bridge, "10.244.0.0/24").unwrap();
         assert!(paths.cni_conf.join(BRIDGE_CONFLIST).exists());
+        assert!(!paths.cni_conf.join(LOOPBACK_CONF).exists());
         ensure_cni_mode(&paths, CniMode::None, "10.244.0.0/24").unwrap();
         assert!(!paths.cni_conf.join(BRIDGE_CONFLIST).exists());
-        assert!(paths.cni_conf.join(LOOPBACK_CONF).exists());
+        assert!(!paths.cni_conf.join(LOOPBACK_CONF).exists());
         ensure_loopback_cni(&paths).unwrap();
         assert!(paths.cni_conf.join(BRIDGE_CONFLIST).exists());
+        assert!(!paths.cni_conf.join(LOOPBACK_CONF).exists());
     }
 }
