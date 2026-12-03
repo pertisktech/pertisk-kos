@@ -1159,6 +1159,24 @@ cluster:
             ContainerRuntime::CriO
         );
         assert!(ContainerRuntime::parse("docker").is_err());
+        assert_eq!(ContainerRuntime::Containerd.as_str(), "containerd");
+        assert_eq!(ContainerRuntime::CriO.as_str(), "cri-o");
+        assert!(ContainerRuntime::Containerd.is_containerd());
+        assert!(!ContainerRuntime::CriO.is_containerd());
+        assert!(ContainerRuntime::CriO.is_crio());
+        assert!(!ContainerRuntime::Containerd.is_crio());
+        assert_eq!(
+            ContainerRuntime::Containerd.cri_socket(),
+            "unix:///run/containerd/containerd.sock"
+        );
+        assert_eq!(
+            ContainerRuntime::parse("").unwrap(),
+            ContainerRuntime::Containerd
+        );
+        assert_eq!(
+            ContainerRuntime::parse("cri_o").unwrap(),
+            ContainerRuntime::CriO
+        );
 
         let legacy = r#"
 version: v1alpha1

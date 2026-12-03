@@ -115,6 +115,12 @@ mod tests {
         state.set_runtime_status("running", "running", 1, 2);
         assert!(state.ready);
         assert!(state.message.contains("containerd=running"));
+        state.runtime_name.clear();
+        state.set_runtime_status("up", "up", 3, 4);
+        assert_eq!(state.message, "containerd=up kubelet=up");
+        state.runtime_name = "cri-o".into();
+        state.set_runtime_status("up", "down", 3, 0);
+        assert_eq!(state.message, "cri-o=up kubelet=down");
         state.power = PowerAction::Reboot;
         state.set_runtime_status("running", "stopped", 1, 0);
         assert!(!state.ready);

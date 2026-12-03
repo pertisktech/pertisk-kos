@@ -63,6 +63,7 @@ mod tests {
     #[test]
     fn log_path_and_path_str() {
         assert!(containerd_log_path().ends_with("containerd.log"));
+        assert!(crio_log_path().ends_with("crio.log"));
         assert_eq!(path_str(Path::new("/tmp/x")), "/tmp/x");
         ensure_var_log();
     }

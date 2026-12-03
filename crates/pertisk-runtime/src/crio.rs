@@ -299,6 +299,191 @@ pub fn start_crio_with_sink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn scratch() -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("pertisk-crio-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn write_exe(path: &Path, body: &str) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, body).unwrap();
+        let mut perms = fs::metadata(path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(path, perms).unwrap();
+    }
+
+    fn place_helpers(paths: &CrioPaths) {
+        for bin in [&paths.conmon, &paths.pinns, &paths.crun] {
+            write_exe(bin, "#!/bin/sh\nexit 0\n");
+        }
+    }
+
+    /// Script that reads `listen` from `--config` and touches that socket.
+    fn socket_script(after: &str) -> String {
+        format!(
+            r#"#!/bin/sh
+cfg=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--config" ]; then cfg=$2; break; fi
+  shift
+done
+sock=$(awk -F'"' '/^listen = /{{print $2; exit}}' "$cfg")
+mkdir -p "$(dirname "$sock")"
+echo crio-stderr >&2
+{after}
+"#
+        )
+    }
+
+    #[test]
+    fn default_paths_are_absolute() {
+        let paths = CrioPaths::default();
+        assert_eq!(paths.binary, PathBuf::from("/usr/local/bin/crio"));
+        assert_eq!(paths.conmon, PathBuf::from("/usr/local/bin/conmon"));
+        assert_eq!(paths.pinns, PathBuf::from("/usr/local/bin/pinns"));
+        assert_eq!(paths.crun, PathBuf::from("/usr/local/bin/crun"));
+        assert_eq!(paths.config, PathBuf::from("/etc/crio/crio.conf"));
+        assert_eq!(paths.policy, PathBuf::from("/etc/containers/policy.json"));
+        assert_eq!(
+            paths.registries,
+            PathBuf::from("/etc/containers/registries.conf")
+        );
+        assert_eq!(paths.root, PathBuf::from("/var/lib/containers/storage"));
+        assert_eq!(paths.runroot, PathBuf::from("/run/containers/storage"));
+        assert_eq!(paths.socket, PathBuf::from("/run/crio/crio.sock"));
+        assert_eq!(paths.log_dir, PathBuf::from("/var/log/crio/pods"));
+    }
+
+    #[test]
+    fn start_reports_missing_and_unspawnable_binaries() {
+        let dir = scratch();
+        let paths = CrioPaths::with_prefix(&dir);
+        match start_crio_with_sink(&paths, None) {
+            Err(RuntimeError::MissingBinary(_)) => {}
+            Err(err) => panic!("expected missing binary, got {err}"),
+            Ok(_) => panic!("expected missing binary"),
+        }
+
+        place_helpers(&paths);
+        fs::create_dir_all(&paths.binary).unwrap();
+        match start_crio_with_sink(&paths, None) {
+            Err(RuntimeError::Io(_)) => {}
+            Err(err) => panic!("expected io error, got {err}"),
+            Ok(_) => panic!("expected io error"),
+        }
+
+        let _ = fs::remove_dir_all(&paths.binary);
+        write_exe(&paths.binary, "#!/no/such/pertisk-crio-interp\nexit 0\n");
+        match start_crio_with_sink(&paths, None) {
+            Err(RuntimeError::Msg(msg)) => assert!(msg.contains("failed to exec"), "{msg}"),
+            Err(err) => panic!("expected exec failure, got {err}"),
+            Ok(_) => panic!("expected exec failure"),
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn start_errors_when_crio_exits_immediately() {
+        let dir = scratch();
+        let paths = CrioPaths::with_prefix(&dir);
+        place_helpers(&paths);
+        write_exe(&paths.binary, "#!/bin/sh\necho died >&2\nexit 1\n");
+        match start_crio_with_sink(&paths, None) {
+            Err(RuntimeError::Msg(msg)) => assert!(msg.contains("exited during startup"), "{msg}"),
+            Err(err) => panic!("expected startup exit, got {err}"),
+            Ok(_) => panic!("expected startup exit"),
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn supervises_ready_socket_then_restarts() {
+        let dir = scratch();
+        let paths = CrioPaths::with_prefix(&dir);
+        place_helpers(&paths);
+        write_exe(
+            &paths.binary,
+            &socket_script("touch \"$sock\"\nsleep 3\nexit 0\n"),
+        );
+        let mut handle = start_crio_with_sink(&paths, None).unwrap();
+        assert!(handle.socket().ends_with("crio.sock"));
+        assert!(handle.pid() > 0);
+        assert!(handle.is_healthy());
+        handle.ensure_alive().unwrap();
+        let _ = fs::remove_file(&paths.socket);
+        assert!(!handle.is_healthy());
+        write_exe(&paths.socket, "");
+        assert!(handle.is_healthy());
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while handle.is_healthy() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!handle.is_healthy(), "fake crio should have exited");
+        handle.ensure_alive().unwrap();
+        assert!(handle.is_healthy());
+        handle.stop();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn continues_when_socket_never_appears() {
+        let dir = scratch();
+        let paths = CrioPaths::with_prefix(&dir);
+        place_helpers(&paths);
+        write_exe(&paths.binary, "#!/bin/sh\necho waiting >&2\nsleep 30\n");
+        let handle = start_crio_with_sink(&paths, None).unwrap();
+        assert!(!paths.socket.exists());
+        handle.stop();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn returns_when_socket_appears_too_late_to_settle() {
+        let dir = scratch();
+        let paths = CrioPaths::with_prefix(&dir);
+        place_helpers(&paths);
+        // Socket shows up inside the 8s wait, but not for the 2s settle window.
+        write_exe(
+            &paths.binary,
+            &socket_script("sleep 7\ntouch \"$sock\"\nsleep 30\n"),
+        );
+        let handle = start_crio_with_sink(&paths, None).unwrap();
+        assert!(paths.socket.exists());
+        handle.stop();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unhealthy_when_child_was_already_reaped() {
+        let dir = scratch();
+        let paths = CrioPaths::with_prefix(&dir);
+        place_helpers(&paths);
+        write_exe(
+            &paths.binary,
+            &socket_script("touch \"$sock\"\nsleep 30\n"),
+        );
+        let mut handle = start_crio_with_sink(&paths, None).unwrap();
+        unsafe extern "C" {
+            fn kill(pid: i32, sig: i32) -> i32;
+            fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+        }
+        let pid = handle.pid() as i32;
+        unsafe {
+            assert_eq!(kill(pid, 9), 0, "kill failed");
+            assert!(waitpid(pid, std::ptr::null_mut(), 0) > 0, "waitpid failed");
+        }
+        assert!(!handle.is_healthy());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn writes_cgroupfs_nopivot_config() {
