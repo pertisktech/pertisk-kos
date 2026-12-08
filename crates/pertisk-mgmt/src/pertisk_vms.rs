@@ -11,8 +11,8 @@ use tokio::sync::Mutex;
 
 use crate::error::{ApiResult, AppError};
 use crate::proxmox::{
-    json_f64_val, normalize_host_arch, HypervisorCapacity, ProbeResult, ProxmoxNode, ProxmoxStorage,
-    StorageValidation, TestResult, VmIdCheck, VmIdConflict,
+    json_f64_val, normalize_host_arch, HypervisorCapacity, ProbeResult, ProxmoxNode,
+    ProxmoxStorage, StorageValidation, TestResult, VmIdCheck, VmIdConflict,
 };
 
 #[derive(Debug)]
@@ -102,9 +102,8 @@ impl PertiskVmsClient {
                 text.chars().take(400).collect::<String>()
             )));
         }
-        let v: Value = serde_json::from_str(&text).map_err(|e| {
-            AppError::bad(format!("pertisk-vms login JSON: {e}"))
-        })?;
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|e| AppError::bad(format!("pertisk-vms login JSON: {e}")))?;
         let token = v
             .get("token")
             .and_then(|t| t.as_str())
@@ -247,10 +246,7 @@ impl PertiskVmsClient {
         if let Some(members) = members {
             for m in members {
                 let name = m.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                if !want.is_empty()
-                    && !name.eq_ignore_ascii_case(want)
-                    && members.len() > 1
-                {
+                if !want.is_empty() && !name.eq_ignore_ascii_case(want) && members.len() > 1 {
                     continue;
                 }
                 any = true;
@@ -258,8 +254,10 @@ impl PertiskVmsClient {
                     node_name = name.to_string();
                 }
                 cpu_total += json_f64_val(m.get("cpus").unwrap_or(&Value::Null)).unwrap_or(0.0);
-                cpu_used += json_f64_val(m.get("used_vcpus").unwrap_or(&Value::Null)).unwrap_or(0.0);
-                mem_total += json_f64_val(m.get("memory_mib").unwrap_or(&Value::Null)).unwrap_or(0.0)
+                cpu_used +=
+                    json_f64_val(m.get("used_vcpus").unwrap_or(&Value::Null)).unwrap_or(0.0);
+                mem_total += json_f64_val(m.get("memory_mib").unwrap_or(&Value::Null))
+                    .unwrap_or(0.0)
                     * 1024.0
                     * 1024.0;
                 mem_used += json_f64_val(m.get("used_memory_mib").unwrap_or(&Value::Null))
@@ -330,10 +328,7 @@ impl PertiskVmsClient {
         let suffix = format!("-{vmid}");
         let id_s = vmid.to_string();
         Ok(self.list_vms().await?.into_iter().find(|v| {
-            v.name == want
-                || v.name == id_s
-                || v.name.ends_with(&suffix)
-                || v.id == id_s
+            v.name == want || v.name == id_s || v.name.ends_with(&suffix) || v.id == id_s
         }))
     }
 
@@ -375,10 +370,7 @@ impl PertiskVmsClient {
             let suffix = format!("-{vmid}");
             let id_s = vmid.to_string();
             if let Some(vm) = existing.iter().find(|v| {
-                v.name == want
-                    || v.name.ends_with(&suffix)
-                    || v.name == id_s
-                    || v.id == id_s
+                v.name == want || v.name.ends_with(&suffix) || v.name == id_s || v.id == id_s
             }) {
                 conflicts.push(VmIdConflict {
                     vmid,
@@ -435,15 +427,13 @@ impl PertiskVmsClient {
             if n.is_empty() {
                 node_ok = false;
                 node_message = "node name is required".into();
-            } else if members.iter().any(|x| x.node == n) || (!cluster_name.is_empty() && cluster_name == n)
+            } else if members.iter().any(|x| x.node == n)
+                || (!cluster_name.is_empty() && cluster_name == n)
             {
                 node_message = format!("node `{n}` ok");
             } else if members.len() <= 1 {
                 node_ok = true;
-                let have = members
-                    .first()
-                    .map(|x| x.node.as_str())
-                    .unwrap_or("local");
+                let have = members.first().map(|x| x.node.as_str()).unwrap_or("local");
                 node_message = format!("host ok (requested `{n}`, inventory `{have}`)");
             } else {
                 node_ok = false;
@@ -453,9 +443,7 @@ impl PertiskVmsClient {
         }
 
         let storage_check = match (node, storage) {
-            (Some(n), Some(s)) if node_ok && !s.is_empty() => {
-                Some(validate_storage(&host, n, s))
-            }
+            (Some(n), Some(s)) if node_ok && !s.is_empty() => Some(validate_storage(&host, n, s)),
             _ => None,
         };
         let storage_ok = storage_check.as_ref().map(|s| s.ok).unwrap_or(true);
@@ -627,7 +615,11 @@ fn cluster_members_as_nodes(cluster: &Value) -> Vec<ProxmoxNode> {
                     let online = m.get("online").and_then(|v| v.as_bool()).unwrap_or(true);
                     Some(ProxmoxNode {
                         node,
-                        status: Some(if online { "online".into() } else { "offline".into() }),
+                        status: Some(if online {
+                            "online".into()
+                        } else {
+                            "offline".into()
+                        }),
                     })
                 })
                 .collect()
@@ -772,8 +764,9 @@ fn validate_storage(host: &Value, node: &str, storage: &str) -> StorageValidatio
             content: None,
             active: false,
             enabled: false,
-            message: "storage `rbd` needs the rbd CLI and a Ceph pool on this host — available: replica"
-                .into(),
+            message:
+                "storage `rbd` needs the rbd CLI and a Ceph pool on this host — available: replica"
+                    .into(),
             available,
         }
     } else {
@@ -827,11 +820,7 @@ fn parse_vms(v: &Value) -> Vec<PertiskVm> {
     let arr = v
         .as_array()
         .cloned()
-        .or_else(|| {
-            v.get("vms")
-                .and_then(|x| x.as_array())
-                .cloned()
-        })
+        .or_else(|| v.get("vms").and_then(|x| x.as_array()).cloned())
         .unwrap_or_default();
     arr.iter()
         .filter_map(|vm| {
@@ -853,13 +842,7 @@ fn parse_vms(v: &Value) -> Vec<PertiskVm> {
                         nic.get("ip")
                             .and_then(|i| i.as_str())
                             .filter(|s| !s.is_empty())
-                            .map(|s| {
-                                s.split('/')
-                                    .next()
-                                    .unwrap_or(s)
-                                    .trim()
-                                    .to_string()
-                            })
+                            .map(|s| s.split('/').next().unwrap_or(s).trim().to_string())
                     })
                 })
                 .filter(|s| !s.is_empty());

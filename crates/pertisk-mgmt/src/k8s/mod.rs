@@ -5,9 +5,9 @@ mod kubelet_serving;
 mod transform;
 
 pub use kubectl::{
-    helm_json, helm_output, helm_with_values, json_to_yaml, kubeconfig_tls_error, kubectl_apply_url,
-    kubectl_apply_yaml, kubectl_json, kubectl_json_optional, kubectl_ok, kubectl_text,
-    redact_secret_obj, refresh_kubeconfig_from_guest, resolve_cluster_kubeconfig,
+    helm_json, helm_output, helm_with_values, json_to_yaml, kubeconfig_tls_error,
+    kubectl_apply_url, kubectl_apply_yaml, kubectl_json, kubectl_json_optional, kubectl_ok,
+    kubectl_text, redact_secret_obj, refresh_kubeconfig_from_guest, resolve_cluster_kubeconfig,
     resolve_ready_kubeconfig, ResourceKind, WorkloadKind, MAX_APPLY_YAML_BYTES,
 };
 pub use kubelet_serving::{

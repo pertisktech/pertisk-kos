@@ -34,6 +34,7 @@ const TABS = [
   { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'config', label: 'Config', icon: 'edit' },
   { id: 'upgrade', label: 'Upgrade', icon: 'upgrade' },
+  { id: 'backup', label: 'Backup', icon: 'disk' },
   { id: 'jobs', label: 'Jobs', icon: 'clock' },
 ]
 
@@ -333,6 +334,15 @@ function dismissErrorBanner(key) {
   }
 }
 
+function formatBytes(n) {
+  const v = Number(n)
+  if (!Number.isFinite(v) || v <= 0) return '—'
+  if (v < 1024) return `${v} B`
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KiB`
+  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MiB`
+  return `${(v / (1024 * 1024 * 1024)).toFixed(2)} GiB`
+}
+
 function clusterCacheKey(id) {
   return `pertisk_cluster_${id}`
 }
@@ -345,6 +355,8 @@ export default function ClusterDetail() {
   const { setClusterCtx, openShell } = useShellDock()
   const [data, setData] = useState(() => readSessionJson(clusterCacheKey(id), null))
   const [jobs, setJobs] = useState([])
+  const [backups, setBackups] = useState([])
+  const [backupNodeId, setBackupNodeId] = useState('')
   const [resources, setResources] = useState(null)
   const [log, setLog] = useState('')
   const [selectedJob, setSelectedJob] = useState(null)
@@ -390,6 +402,8 @@ export default function ClusterDetail() {
     dataIdRef.current = id
     setData(readSessionJson(clusterCacheKey(id), null))
     setJobs([])
+    setBackups([])
+    setBackupNodeId('')
     setLog('')
   }
 
@@ -401,12 +415,14 @@ export default function ClusterDetail() {
 
   const load = useCallback(async () => {
     try {
-      const [d, j, res] = await Promise.all([
+      const [d, j, res, snaps] = await Promise.all([
         api(`/clusters/${id}`),
         api(`/clusters/${id}/jobs`).catch(() => []),
         api(`/clusters/${id}/resources`).catch(() => null),
+        api(`/clusters/${id}/backups`).catch(() => []),
       ])
       setData(d)
+      setBackups(Array.isArray(snaps) ? snaps : [])
       setResources(res)
       writeSessionJson(clusterCacheKey(id), d)
       setUpgradeVer((prev) => prev || d?.cluster?.k8s_version || '')
@@ -811,10 +827,14 @@ export default function ClusterDetail() {
     setHwOpen(false)
     setHwNode(null)
     // Always include disk_gb so a Proxmox-only grow can re-run guest EPHEMERAL expand.
+    const armGuest = formatArch(data?.cluster?.arch) === 'arm64'
+    const cpuNote = armGuest
+      ? 'Proxmox cannot hotplug CPUs on ARM, so the VM is powered off, resized, then started.'
+      : 'CPU/memory stop-starts the VM.'
     const ok = await confirm({
       title: 'Upgrade hardware',
       message: changed.length
-        ? `Resize “${nodeName}” on Proxmox to ${changed.join(' · ')}?\n\nDisk grow expands guest EPHEMERAL (/var). CPU/memory stop-starts the VM.`
+        ? `Resize “${nodeName}” on Proxmox to ${changed.join(' · ')}?\n\nDisk grow expands guest EPHEMERAL (/var). ${cpuNote}`
         : `Re-apply hardware on “${nodeName}” (${nextCores} vCPU · ${nextMem} MB · ${nextDisk} GiB)?\n\nThis re-runs guest EPHEMERAL grow if Proxmox disk is already larger.`,
       confirmLabel: 'Apply hardware',
       tone: 'primary',
@@ -887,6 +907,32 @@ export default function ClusterDetail() {
       if (res?.version) setOsTargetVer(res.version)
       if (res?.job_id) selectJob(res.job_id)
       setTab('jobs')
+      load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function backupNow() {
+    const target = cps.find((n) => n.id === backupNodeId) || cps.find((n) => n.ip?.trim())
+    const where = target ? ` on ${target.name}` : ''
+    const ok = await confirm({
+      title: 'Manual backup',
+      message: `Take a live etcd snapshot${where}?\n\nThe snapshot is written on that control plane under /var/lib/pertisk/etcd-snapshots. It saves API objects, not disk volumes or the guest OS.`,
+      confirmLabel: 'Backup now',
+      tone: 'primary',
+    })
+    if (!ok) return
+    setBusy(true)
+    setError('')
+    try {
+      const res = await api(`/clusters/${id}/backups`, {
+        method: 'POST',
+        body: backupNodeId ? { node_id: backupNodeId } : {},
+      })
+      if (res?.job_id) selectJob(res.job_id)
       load()
     } catch (err) {
       setError(err.message)
@@ -1077,6 +1123,9 @@ export default function ClusterDetail() {
     nodesWithoutIp.length === nodes.length
   const upgradeRunning = jobs.some((j) => j.kind === 'upgrade_cluster' && j.status === 'running')
   const osUpgradeRunning = jobs.some((j) => j.kind === 'upgrade_os' && j.status === 'running')
+  const backupRunning = jobs.some(
+    (j) => j.kind === 'etcd_backup' && (j.status === 'running' || j.status === 'queued'),
+  )
   const clusterArch = formatArch(c.arch)
   const osPkgsForArch = osPackages.filter((p) => formatArch(p.arch) === clusterArch)
   // Banner follows the newest job only. A later success (or in-progress job)
@@ -1329,7 +1378,7 @@ export default function ClusterDetail() {
           value={tab}
           onChange={setTab}
           idPrefix="cluster-tab"
-          counts={{ nodes: nodes.length, jobs: jobs.length }}
+          counts={{ nodes: nodes.length, jobs: jobs.length, backup: backups.length }}
         />
 
         <div
@@ -1782,6 +1831,84 @@ export default function ClusterDetail() {
                     targetVersion={upgradeRunning ? upgradeVer : null}
                     targetOsVersion={osUpgradeRunning ? osTargetVer : null}
                   />
+                )}
+              </section>
+            </div>
+          )}
+
+          {tab === 'backup' && (
+            <div className="tab-body upgrade-tab">
+              <section className="upgrade-section">
+                <h3 className="section-label">Manual etcd backup</h3>
+                <p className="muted">
+                  Take a live snapshot of this cluster’s etcd on one control plane.
+                  The file stays on that node at <span className="mono-inline">/var/lib/pertisk/etcd-snapshots</span>.
+                  Copy it off the node if you need a copy outside the cluster. This does not include
+                  persistent volumes or the guest OS. Restore is still <span className="mono-inline">pertiskctl etcd restore --force</span>.
+                </p>
+                <div className="upgrade-form">
+                  <div className="field">
+                    <label>Control plane</label>
+                    <select
+                      value={backupNodeId}
+                      onChange={(e) => setBackupNodeId(e.target.value)}
+                      disabled={backupRunning || busy || cps.length === 0}
+                    >
+                      <option value="">First control plane with an IP</option>
+                      {cps.map((n) => (
+                        <option key={n.id} value={n.id} disabled={!n.ip?.trim()}>
+                          {n.name}{n.ip?.trim() ? ` · ${n.ip}` : ' · no IP'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={backupNow}
+                    disabled={backupRunning || busy || cps.length === 0}
+                  >
+                    <Icon name="disk" size={16} /> {backupRunning ? 'Backup running…' : 'Backup now'}
+                  </button>
+                </div>
+              </section>
+              <section className="upgrade-section">
+                <h3 className="section-label">Snapshots</h3>
+                {backups.length === 0 ? (
+                  <p className="muted">No backups yet.</p>
+                ) : (
+                  <div className="table-shell">
+                    <div className="table-meta">Total: {backups.length} records</div>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>When</th>
+                          <th>Node</th>
+                          <th>Status</th>
+                          <th>Size</th>
+                          <th>Revision</th>
+                          <th>Path on node</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {backups.map((b) => (
+                          <tr key={b.id}>
+                            <td>{formatDateTime(b.created_at)}</td>
+                            <td>{b.node_name || '—'}</td>
+                            <td>
+                              <span className={`badge ${b.status}`}>{b.status}</span>
+                              {b.message && b.status === 'failed' && (
+                                <div className="muted" style={{ marginTop: 4 }}>{b.message}</div>
+                              )}
+                            </td>
+                            <td className="mono-inline">{formatBytes(b.size_bytes)}</td>
+                            <td className="mono-inline">{b.revision || '—'}</td>
+                            <td className="mono-inline">{b.path || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </section>
             </div>

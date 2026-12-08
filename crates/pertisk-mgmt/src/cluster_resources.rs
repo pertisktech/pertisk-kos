@@ -155,8 +155,7 @@ pub async fn gather_all(state: &AppState) -> Vec<ClusterResourceSummary> {
                 if let Some(mut s) = cached_live(&c.id, Some(LIVE_TTL)) {
                     if s.status != c.status {
                         s.status = c.status.clone();
-                        s.availability =
-                            cluster_availability::cached_or(&c.id, &c.status);
+                        s.availability = cluster_availability::cached_or(&c.id, &c.status);
                         spawn_live(state, c);
                     }
                     return s;

@@ -29,6 +29,10 @@ pub fn routes() -> Router<AppState> {
         .route("/clusters/{id}/jobs", get(list_jobs))
         .route("/clusters/{id}/delete-check", get(delete_check))
         .route("/clusters/{id}/upgrade", axum::routing::post(upgrade))
+        .route(
+            "/clusters/{id}/backups",
+            get(list_backups).post(create_backup),
+        )
         .merge(
             Router::new()
                 .route("/clusters/{id}/os-upgrade", axum::routing::post(os_upgrade))
@@ -1204,6 +1208,145 @@ struct UpgradeReq {
     version: String,
 }
 
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct BackupOut {
+    id: String,
+    cluster_id: String,
+    node_id: Option<String>,
+    node_name: Option<String>,
+    status: String,
+    path: Option<String>,
+    size_bytes: i64,
+    revision: i64,
+    message: Option<String>,
+    job_id: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+async fn list_backups(
+    State(state): State<AppState>,
+    CurrentUser(_): CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<BackupOut>>> {
+    let rows = sqlx::query_as::<_, BackupOut>(
+        r#"SELECT id, cluster_id, node_id, node_name, status, path, size_bytes, revision,
+                  message, job_id, created_at, updated_at
+           FROM cluster_backups WHERE cluster_id = ? ORDER BY created_at DESC LIMIT 50"#,
+    )
+    .bind(&id)
+    .fetch_all(state.pool())
+    .await?;
+    Ok(Json(rows))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct BackupReq {
+    #[serde(default)]
+    node_id: Option<String>,
+}
+
+async fn create_backup(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<String>,
+    Json(body): Json<BackupReq>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_mutate(&user)?;
+    let cluster_exists: Option<String> = sqlx::query_scalar("SELECT id FROM clusters WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(state.pool())
+        .await?;
+    if cluster_exists.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let node_id = body.node_id.filter(|s| !s.trim().is_empty());
+    if let Some(nid) = &node_id {
+        let role: Option<String> =
+            sqlx::query_scalar("SELECT role FROM nodes WHERE id = ? AND cluster_id = ?")
+                .bind(nid)
+                .bind(&id)
+                .fetch_optional(state.pool())
+                .await?;
+        match role.as_deref() {
+            Some("controlplane") => {}
+            Some(_) => return Err(AppError::bad("etcd backup runs on a control plane")),
+            None => return Err(AppError::NotFound),
+        }
+    } else {
+        let ready: Option<String> = sqlx::query_scalar(
+            r#"SELECT id FROM nodes
+               WHERE cluster_id = ? AND role = 'controlplane'
+                 AND ip IS NOT NULL AND ip != ''
+               LIMIT 1"#,
+        )
+        .bind(&id)
+        .fetch_optional(state.pool())
+        .await?;
+        if ready.is_none() {
+            return Err(AppError::bad("no control plane with an IP to snapshot"));
+        }
+    }
+
+    let backup_id = Uuid::new_v4().to_string();
+    let now = db::now_rfc3339();
+    sqlx::query(
+        r#"INSERT INTO cluster_backups
+           (id, cluster_id, node_id, status, created_at, updated_at)
+           VALUES (?, ?, ?, 'queued', ?, ?)"#,
+    )
+    .bind(&backup_id)
+    .bind(&id)
+    .bind(&node_id)
+    .bind(&now)
+    .bind(&now)
+    .execute(state.pool())
+    .await?;
+
+    let job_id = match jobs::enqueue(
+        &state,
+        Some(&id),
+        "etcd_backup",
+        serde_json::json!({
+            "backup_id": backup_id,
+            "node_id": node_id,
+        }),
+    )
+    .await
+    {
+        Ok(job_id) => job_id,
+        Err(err) => {
+            let _ = sqlx::query(
+                "UPDATE cluster_backups SET status = 'failed', message = ?, updated_at = ? WHERE id = ?",
+            )
+            .bind(err.to_string())
+            .bind(db::now_rfc3339())
+            .bind(&backup_id)
+            .execute(state.pool())
+            .await;
+            return Err(AppError::Anyhow(err));
+        }
+    };
+    sqlx::query("UPDATE cluster_backups SET job_id = ?, updated_at = ? WHERE id = ?")
+        .bind(&job_id)
+        .bind(db::now_rfc3339())
+        .bind(&backup_id)
+        .execute(state.pool())
+        .await?;
+    audit(
+        state.pool(),
+        Some(&user.id),
+        "cluster.backup",
+        Some(&id),
+        Some(&backup_id),
+    )
+    .await;
+    Ok(Json(serde_json::json!({
+        "job_id": job_id,
+        "backup_id": backup_id,
+    })))
+}
+
 async fn upgrade(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -1332,11 +1475,12 @@ async fn os_upgrade(
         crate::os_upgrade::validate_bundle_dir(&dest).map_err(|e| AppError::bad(e.to_string()))?
     };
 
-    let cluster_arch: String = sqlx::query_scalar("SELECT COALESCE(arch, 'amd64') FROM clusters WHERE id = ?")
-        .bind(&id)
-        .fetch_one(state.pool())
-        .await
-        .unwrap_or_else(|_| "amd64".into());
+    let cluster_arch: String =
+        sqlx::query_scalar("SELECT COALESCE(arch, 'amd64') FROM clusters WHERE id = ?")
+            .bind(&id)
+            .fetch_one(state.pool())
+            .await
+            .unwrap_or_else(|_| "amd64".into());
     let arch = crate::os_upgrade::resolve_upload_arch(&dest, arch_hint.as_deref(), &zip_name)
         .map_err(|e| AppError::bad(e.to_string()))?;
     crate::os_upgrade::ensure_bundle_matches_arch(&dest, &cluster_arch)
@@ -1644,15 +1788,21 @@ async fn validate_vips(
     .bind(exclude_cluster_id)
     .fetch_all(state.pool())
     .await?;
-    let node_rows: Vec<(String, String, Option<String>, Option<String>, String, String)> =
-        sqlx::query_as(
-            r#"SELECT n.name, n.role, n.ip, n.ip6, c.id, c.name
+    let node_rows: Vec<(
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+    )> = sqlx::query_as(
+        r#"SELECT n.name, n.role, n.ip, n.ip6, c.id, c.name
                FROM nodes n
                INNER JOIN clusters c ON c.id = n.cluster_id
                WHERE c.status NOT IN ('deleting', 'deleted')"#,
-        )
-        .fetch_all(state.pool())
-        .await?;
+    )
+    .fetch_all(state.pool())
+    .await?;
     let urls: Vec<String> = sqlx::query_scalar("SELECT url FROM providers")
         .fetch_all(state.pool())
         .await
@@ -1941,7 +2091,10 @@ async fn scan_ips(
             gateway_candidates: gw_probe.candidates,
             assigned: vec![],
             scanned: vec![],
-            message: format!("No free IPs found in {} (all scanned hosts responded to TCP)", subnet),
+            message: format!(
+                "No free IPs found in {} (all scanned hosts responded to TCP)",
+                subnet
+            ),
         })),
     }
 }
@@ -1993,9 +2146,7 @@ fn validate_cluster_name(name: &str) -> Result<(), String> {
     if n.len() > 50 {
         return Err("name must be at most 50 characters (VM names are {name}-cp-N)".into());
     }
-    let ok = n
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    let ok = n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         && n.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
         && n.chars().last().is_some_and(|c| c.is_ascii_alphanumeric());
     if !ok {

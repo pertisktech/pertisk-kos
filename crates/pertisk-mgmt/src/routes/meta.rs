@@ -187,9 +187,7 @@ async fn cached_or_fetch(
                     // Also refresh stable cache from the same payload.
                     let stable_versions: Vec<String> = versions
                         .iter()
-                        .filter(|v| {
-                            parse_tag(v).is_some_and(|p| p.channel == Channel::Stable)
-                        })
+                        .filter(|v| parse_tag(v).is_some_and(|p| p.channel == Channel::Stable))
                         .cloned()
                         .take(KEEP_STABLE)
                         .collect();
@@ -227,9 +225,8 @@ async fn fetch_github_versions(
     include_prerelease: bool,
 ) -> anyhow::Result<(Vec<String>, BTreeMap<String, String>, String)> {
     let per_page = if include_prerelease { 100 } else { 40 };
-    let url = format!(
-        "https://api.github.com/repos/kubernetes/kubernetes/releases?per_page={per_page}"
-    );
+    let url =
+        format!("https://api.github.com/repos/kubernetes/kubernetes/releases?per_page={per_page}");
     let resp = http
         .get(&url)
         .header("User-Agent", "pertisk-mgmt")
@@ -513,7 +510,10 @@ mod tests {
             "v1.37.0-rc.1".into(),
         ]);
         assert_eq!(map.get("v1.37.1").map(String::as_str), Some("stable"));
-        assert_eq!(map.get("v1.38.0-alpha.2").map(String::as_str), Some("alpha"));
+        assert_eq!(
+            map.get("v1.38.0-alpha.2").map(String::as_str),
+            Some("alpha")
+        );
         assert_eq!(map.get("v1.37.0-beta.0").map(String::as_str), Some("beta"));
         assert_eq!(map.get("v1.37.0-rc.1").map(String::as_str), Some("rc"));
     }

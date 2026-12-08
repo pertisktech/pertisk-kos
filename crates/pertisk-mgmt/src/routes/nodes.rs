@@ -212,7 +212,11 @@ async fn get_one(
         return Err(AppError::NotFound);
     };
     node.availability = crate::node_availability::probe_node(&node).await;
-    crate::node_availability::spawn_rediscover_if_offline(&state, &cid, std::slice::from_ref(&node));
+    crate::node_availability::spawn_rediscover_if_offline(
+        &state,
+        &cid,
+        std::slice::from_ref(&node),
+    );
     let _ = crate::cluster_resources::gather_one_cached(&state, &cid).await;
     attach_resource_metrics(&cid, std::slice::from_mut(&mut node));
     Ok(Json(node))

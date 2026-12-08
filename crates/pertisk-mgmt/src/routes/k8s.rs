@@ -55,14 +55,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/clusters/{id}/k8s/apply", post(apply_yaml))
         // Pod logs / exec (WebSocket; JWT via ?token=)
-        .route(
-            "/clusters/{id}/k8s/pods/{ns}/{name}/logs",
-            get(pod_logs_ws),
-        )
-        .route(
-            "/clusters/{id}/k8s/pods/{ns}/{name}/exec",
-            get(pod_exec_ws),
-        )
+        .route("/clusters/{id}/k8s/pods/{ns}/{name}/logs", get(pod_logs_ws))
+        .route("/clusters/{id}/k8s/pods/{ns}/{name}/exec", get(pod_exec_ws))
         // Helm
         .route("/clusters/{id}/helm/releases", get(list_helm_releases))
         .route(
@@ -92,10 +86,7 @@ async fn list_namespaces(
         .and_then(|i| i.as_array())
         .cloned()
         .unwrap_or_default();
-    let data: Vec<_> = items
-        .iter()
-        .map(crate::k8s::transform_namespace)
-        .collect();
+    let data: Vec<_> = items.iter().map(crate::k8s::transform_namespace).collect();
     Ok(Json(json!({ "data": data })))
 }
 
@@ -200,7 +191,16 @@ async fn get_resource(
         let field = format!("involvedObject.name={name}");
         match kubectl_json(
             &kc,
-            &["get", "events", "-n", ns_arg, "--field-selector", &field, "-o", "json"],
+            &[
+                "get",
+                "events",
+                "-n",
+                ns_arg,
+                "--field-selector",
+                &field,
+                "-o",
+                "json",
+            ],
         )
         .await
         {
@@ -407,11 +407,7 @@ async fn get_helm_release(
     Path((id, ns, name)): Path<(String, String, String)>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let (kc, _) = resolve_ready_kubeconfig(&state, &id).await?;
-    let status = helm_output(
-        Some(&kc),
-        &["status", &name, "-n", &ns, "-o", "json"],
-    )
-    .await?;
+    let status = helm_output(Some(&kc), &["status", &name, "-n", &ns, "-o", "json"]).await?;
     let status_json: serde_json::Value =
         serde_json::from_str(status.trim()).unwrap_or(json!({ "raw": status }));
     let values = helm_output(Some(&kc), &["get", "values", &name, "-n", &ns, "-a"]).await?;
@@ -429,9 +425,16 @@ fn redact_values_text(raw: &str) -> String {
     raw.lines()
         .map(|line| {
             let lower = line.to_ascii_lowercase();
-            let sensitive = ["password", "secret", "token", "apikey", "api_key", "privatekey"]
-                .iter()
-                .any(|k| lower.contains(k));
+            let sensitive = [
+                "password",
+                "secret",
+                "token",
+                "apikey",
+                "api_key",
+                "privatekey",
+            ]
+            .iter()
+            .any(|k| lower.contains(k));
             if sensitive && line.contains(':') {
                 let (k, _) = line.split_once(':').unwrap();
                 format!("{k}: \"***\"")
@@ -461,7 +464,9 @@ async fn helm_install(
     Json(body): Json<HelmInstallBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_mutate(&user)?;
-    if body.name.trim().is_empty() || body.chart.trim().is_empty() || body.namespace.trim().is_empty()
+    if body.name.trim().is_empty()
+        || body.chart.trim().is_empty()
+        || body.namespace.trim().is_empty()
     {
         return Err(AppError::bad("name, namespace, and chart are required"));
     }
@@ -476,7 +481,11 @@ async fn helm_install(
 
     if let Some(repo) = body.repo.as_deref().filter(|r| !r.is_empty()) {
         let repo_name = format!("pertisk-tmp-{}", &body.name);
-        let _ = helm_output(Some(&kc), &["repo", "add", &repo_name, repo, "--force-update"]).await;
+        let _ = helm_output(
+            Some(&kc),
+            &["repo", "add", &repo_name, repo, "--force-update"],
+        )
+        .await;
         let _ = helm_output(Some(&kc), &["repo", "update", &repo_name]).await;
     }
 
@@ -599,9 +608,7 @@ async fn pod_logs_ws(
         .unwrap_or(true);
     let tail = q.tail.unwrap_or_else(|| "200".into());
     let container = q.container.clone();
-    Ok(ws.on_upgrade(move |socket| {
-        handle_pod_logs(socket, kc, ns, name, container, follow, tail)
-    }))
+    Ok(ws.on_upgrade(move |socket| handle_pod_logs(socket, kc, ns, name, container, follow, tail)))
 }
 
 async fn handle_pod_logs(
@@ -640,7 +647,9 @@ async fn handle_pod_logs(
         Ok(c) => c,
         Err(e) => {
             let _ = ws_tx
-                .send(Message::Text(format!("failed to start kubectl logs: {e}\n").into()))
+                .send(Message::Text(
+                    format!("failed to start kubectl logs: {e}\n").into(),
+                ))
                 .await;
             let _ = ws_tx.close().await;
             return;
@@ -712,9 +721,7 @@ async fn pod_exec_ws(
     .await;
     let container = q.container.clone();
     let shell = q.shell.clone().unwrap_or_else(|| "sh".into());
-    Ok(ws.on_upgrade(move |socket| {
-        handle_pod_exec(socket, kc, ns, name, container, shell)
-    }))
+    Ok(ws.on_upgrade(move |socket| handle_pod_exec(socket, kc, ns, name, container, shell)))
 }
 
 async fn handle_pod_exec(

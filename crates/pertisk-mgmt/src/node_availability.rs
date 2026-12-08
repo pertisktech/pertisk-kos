@@ -120,7 +120,11 @@ pub async fn probe_addrs(ip: Option<&str>, ip6: Option<&str>, status: &str) -> S
             open = tcp_open(&alt, 50000).await;
         }
     }
-    let result: String = if open { "online".into() } else { "offline".into() };
+    let result: String = if open {
+        "online".into()
+    } else {
+        "offline".into()
+    };
     store(&key, result.clone());
     result
 }
@@ -154,10 +158,14 @@ pub async fn fill(nodes: &mut [NodeOut]) {
 /// rest of an HA cluster answers `/readyz` fine, so `cluster_availability`'s
 /// rediscovery never fires. Kick it here too, keyed off individual node
 /// unreachability; `node_sync::rediscover_cluster_ips` has its own 60s throttle.
-pub fn spawn_rediscover_if_offline(state: &crate::state::AppState, cluster_id: &str, nodes: &[NodeOut]) {
-    let stale = nodes
-        .iter()
-        .any(|n| n.availability == "offline" && n.ip.as_deref().is_some_and(|s| !s.trim().is_empty()));
+pub fn spawn_rediscover_if_offline(
+    state: &crate::state::AppState,
+    cluster_id: &str,
+    nodes: &[NodeOut],
+) {
+    let stale = nodes.iter().any(|n| {
+        n.availability == "offline" && n.ip.as_deref().is_some_and(|s| !s.trim().is_empty())
+    });
     if !stale {
         return;
     }
@@ -192,8 +200,14 @@ mod tests {
 
     #[test]
     fn strips_cidr_and_space() {
-        assert_eq!(normalize_probe_ip(" 10.1.1.245/24 ").as_deref(), Some("10.1.1.245"));
-        assert_eq!(normalize_probe_ip("10.1.1.245").as_deref(), Some("10.1.1.245"));
+        assert_eq!(
+            normalize_probe_ip(" 10.1.1.245/24 ").as_deref(),
+            Some("10.1.1.245")
+        );
+        assert_eq!(
+            normalize_probe_ip("10.1.1.245").as_deref(),
+            Some("10.1.1.245")
+        );
         assert_eq!(
             normalize_probe_ip("fd00:1::1/64").as_deref(),
             Some("fd00:1::1")

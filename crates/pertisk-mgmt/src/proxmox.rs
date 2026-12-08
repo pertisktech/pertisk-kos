@@ -562,37 +562,62 @@ impl ProxmoxClient {
         ips
     }
 
+    /// Guest `arch` from the QEMU config (`x86_64` or `aarch64`), when set.
+    pub async fn vm_config_arch(&self, node: &str, vmid: i64) -> ApiResult<Option<String>> {
+        let v = self
+            .get_json(&format!("/nodes/{node}/qemu/{vmid}/config"))
+            .await?;
+        Ok(qemu_config_arch(&v).map(str::to_string))
+    }
+
     /// Set CPU/memory on a QEMU VM (Proxmox `config` PUT). Values in MB / cores.
     ///
-    /// Also enables `hotplug`/`numa` so increases can apply live when the guest
-    /// supports it. Pending changes still need a QEMU stop+start (see
-    /// [`Self::restart_vm`]) — a guest OS reboot alone does not apply them.
+    /// `cpu_hotplug` enables live CPU plug (`hotplug=cpu` and `vcpus`). That path
+    /// exists only for x86_64; on aarch64 Proxmox rejects it with
+    /// "Hotplug of non x86_64 CPU not yet supported". Callers must stop those
+    /// VMs first and pass `cpu_hotplug = false`. Pending changes still need a
+    /// QEMU stop+start (see [`Self::restart_vm`]) — a guest OS reboot alone
+    /// does not apply them.
     pub async fn set_vm_hardware(
         &self,
         node: &str,
         vmid: i64,
         cores: Option<i64>,
         memory_mb: Option<i64>,
+        cpu_hotplug: bool,
     ) -> ApiResult<()> {
-        if cores.is_none() && memory_mb.is_none() {
+        let form = vm_hardware_form(cores, memory_mb, cpu_hotplug);
+        if form.is_empty() {
             return Ok(());
-        }
-        let mut form: Vec<(&str, String)> = vec![("hotplug", "cpu,memory,disk,network,usb".into())];
-        if memory_mb.is_some() {
-            form.push(("numa", "1".into()));
-        }
-        if let Some(c) = cores {
-            form.push(("cores", c.to_string()));
-            // vcpus = currently plugged count (hotplug path); cores = max.
-            form.push(("vcpus", c.to_string()));
-        }
-        if let Some(m) = memory_mb {
-            form.push(("memory", m.to_string()));
         }
         self.put_form(&format!("/nodes/{node}/qemu/{vmid}/config"), &form)
             .await
             .map_err(|e| AppError::bad(format!("set vm hardware {vmid} failed: {e}")))?;
         Ok(())
+    }
+
+    /// Force-stop and wait until QEMU reports `stopped`.
+    pub async fn stop_vm(&self, node: &str, vmid: i64) -> ApiResult<()> {
+        let status = self.vm_qmp_status(node, vmid).await.unwrap_or_default();
+        if status == "stopped" {
+            return Ok(());
+        }
+        let _ = self
+            .post_form(
+                &format!("/nodes/{node}/qemu/{vmid}/status/stop"),
+                &[("timeout", "30".into())],
+            )
+            .await;
+        for _ in 0..45 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            let st = self.vm_qmp_status(node, vmid).await.unwrap_or_default();
+            if st == "stopped" {
+                return Ok(());
+            }
+        }
+        Err(AppError::bad(format!(
+            "vm {vmid} did not stop; cannot change CPU without hotplug"
+        )))
     }
 
     /// Hard restart (stop → start) so pending CPU/memory config actually applies.
@@ -850,6 +875,58 @@ fn proxmox_body_has_errors(body: &str) -> bool {
 }
 
 /// Parse `size=30G` / `size=32` from a Proxmox scsi0 config string → GiB.
+/// True when a running CPU change would hit Proxmox's x86_64-only hotplug.
+/// VM config arch wins; otherwise the cluster arch.
+pub(crate) fn cold_cpu_change(cluster_arch: &str, vm_arch: Option<&str>) -> bool {
+    let vm = vm_arch.unwrap_or("").trim().to_ascii_lowercase();
+    if vm == "aarch64" || vm == "arm64" || vm.starts_with("arm") {
+        return true;
+    }
+    if vm == "x86_64" || vm == "amd64" {
+        return false;
+    }
+    let cluster = cluster_arch.trim().to_ascii_lowercase();
+    cluster == "arm64" || cluster == "aarch64"
+}
+
+pub(crate) fn qemu_config_arch(v: &Value) -> Option<&str> {
+    v.pointer("/data/arch")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Form body for `PUT .../qemu/{vmid}/config`. Empty when nothing changes.
+pub(crate) fn vm_hardware_form(
+    cores: Option<i64>,
+    memory_mb: Option<i64>,
+    cpu_hotplug: bool,
+) -> Vec<(&'static str, String)> {
+    if cores.is_none() && memory_mb.is_none() {
+        return Vec::new();
+    }
+    let hotplug = if cpu_hotplug {
+        "cpu,memory,disk,network,usb"
+    } else {
+        // Leave CPU out. Proxmox dies if a running aarch64 VM is asked to hotplug CPUs.
+        "disk,network,usb"
+    };
+    let mut form = vec![("hotplug", hotplug.to_string())];
+    if memory_mb.is_some() {
+        form.push(("numa", "1".into()));
+    }
+    if let Some(c) = cores {
+        form.push(("cores", c.to_string()));
+        // vcpus is the plugged count. On x86 it is the live hotplug target.
+        // On ARM it is applied only after the VM is stopped.
+        form.push(("vcpus", c.to_string()));
+    }
+    if let Some(m) = memory_mb {
+        form.push(("memory", m.to_string()));
+    }
+    form
+}
+
 fn parse_scsi0_size_gb(scsi0: &str) -> Option<i64> {
     for part in scsi0.split(',') {
         let part = part.trim();
@@ -1004,5 +1081,31 @@ mod tests {
             "data": { "ipconfig0": "ip=10.1.1.247/24,gw=10.1.1.10" }
         });
         assert_eq!(ipv4s_from_qemu_config(&cfg), vec!["10.1.1.247".to_string()]);
+    }
+
+    #[test]
+    fn arm_cpu_change_is_cold() {
+        assert!(cold_cpu_change("arm64", None));
+        assert!(cold_cpu_change("amd64", Some("aarch64")));
+        assert!(!cold_cpu_change("amd64", None));
+        assert!(!cold_cpu_change("arm64", Some("x86_64")));
+        assert_eq!(
+            qemu_config_arch(&json!({"data": {"arch": "aarch64"}})),
+            Some("aarch64")
+        );
+    }
+
+    #[test]
+    fn arm_hardware_form_omits_cpu_hotplug() {
+        let form = vm_hardware_form(Some(4), Some(8192), false);
+        let hotplug = form.iter().find(|(k, _)| *k == "hotplug").unwrap();
+        assert!(!hotplug.1.contains("cpu"));
+        assert!(!hotplug.1.contains("memory"));
+        assert!(form.iter().any(|(k, v)| *k == "cores" && v == "4"));
+        assert!(form.iter().any(|(k, v)| *k == "vcpus" && v == "4"));
+        let live = vm_hardware_form(Some(4), None, true);
+        let live_hotplug = live.iter().find(|(k, _)| *k == "hotplug").unwrap();
+        assert!(live_hotplug.1.contains("cpu"));
+        assert!(vm_hardware_form(None, None, true).is_empty());
     }
 }

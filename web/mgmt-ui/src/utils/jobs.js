@@ -12,6 +12,7 @@ const KIND_LABELS = {
   upgrade_os: 'Upgrade OS',
   update_config: 'Update config',
   install_addon: 'Install add-on',
+  etcd_backup: 'Manual backup',
 }
 
 export function jobKindLabel(kind) {

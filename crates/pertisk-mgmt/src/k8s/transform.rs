@@ -313,7 +313,10 @@ pub fn transform_pod(obj: &Value) -> Value {
 pub fn transform_service(obj: &Value) -> Value {
     let (name, ns, created) = meta(obj);
     let spec = obj.get("spec").cloned().unwrap_or(Value::Null);
-    let svc_type = spec.get("type").and_then(|t| t.as_str()).unwrap_or("ClusterIP");
+    let svc_type = spec
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or("ClusterIP");
     let cluster_ip = spec
         .get("clusterIP")
         .and_then(|i| i.as_str())
@@ -401,10 +404,7 @@ pub fn transform_configmap(obj: &Value) -> Value {
 
 pub fn transform_secret(obj: &Value) -> Value {
     let (name, ns, created) = meta(obj);
-    let secret_type = obj
-        .get("type")
-        .and_then(|t| t.as_str())
-        .unwrap_or("Opaque");
+    let secret_type = obj.get("type").and_then(|t| t.as_str()).unwrap_or("Opaque");
     let keys = obj
         .get("data")
         .and_then(|d| d.as_object())
@@ -451,14 +451,8 @@ pub fn transform_pvc(obj: &Value) -> Value {
 
 pub fn transform_event(obj: &Value) -> Value {
     let (name, ns, created) = meta(obj);
-    let etype = obj
-        .get("type")
-        .and_then(|t| t.as_str())
-        .unwrap_or("Normal");
-    let reason = obj
-        .get("reason")
-        .and_then(|r| r.as_str())
-        .unwrap_or("—");
+    let etype = obj.get("type").and_then(|t| t.as_str()).unwrap_or("Normal");
+    let reason = obj.get("reason").and_then(|r| r.as_str()).unwrap_or("—");
     let message = obj
         .get("message")
         .and_then(|m| m.as_str())
@@ -495,9 +489,8 @@ pub fn transform_node(obj: &Value) -> Value {
         .get("conditions")
         .and_then(|c| c.as_array())
         .and_then(|arr| {
-            arr.iter().find(|c| {
-                c.get("type").and_then(|t| t.as_str()) == Some("Ready")
-            })
+            arr.iter()
+                .find(|c| c.get("type").and_then(|t| t.as_str()) == Some("Ready"))
         })
         .and_then(|c| c.get("status").and_then(|s| s.as_str()))
         .unwrap_or("Unknown");

@@ -111,9 +111,7 @@ pub async fn fetch_bearer_token(
             // Not an auth challenge (e.g. 404) — caller will surface the miss.
             return Ok(None);
         }
-        bail!(
-            "registry {registry} returned 401 without a Bearer challenge"
-        );
+        bail!("registry {registry} returned 401 without a Bearer challenge");
     }
     let challenge = parse_bearer_challenge(&www).ok_or_else(|| {
         anyhow!(
@@ -129,10 +127,7 @@ pub async fn fetch_bearer_token(
         if let Some(svc) = &challenge.service {
             q.append_pair("service", svc);
         }
-        q.append_pair(
-            "scope",
-            &pull_scope(repository, challenge.scope.as_deref()),
-        );
+        q.append_pair("scope", &pull_scope(repository, challenge.scope.as_deref()));
     }
 
     let mut req = client.get(url);
@@ -157,7 +152,10 @@ pub async fn fetch_bearer_token(
         bail!("registry {registry} auth failed ({status}): {body}");
     }
 
-    let body: Value = token_res.json().await.context("parse registry token JSON")?;
+    let body: Value = token_res
+        .json()
+        .await
+        .context("parse registry token JSON")?;
     let token = body
         .get("token")
         .or_else(|| body.get("access_token"))
@@ -170,7 +168,10 @@ pub async fn fetch_bearer_token(
 
 fn auth_headers(token: Option<&str>, user: &str, password: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::ACCEPT, HeaderValue::from_static(MANIFEST_ACCEPT));
+    headers.insert(
+        reqwest::header::ACCEPT,
+        HeaderValue::from_static(MANIFEST_ACCEPT),
+    );
     if let Some(token) = token {
         if let Ok(v) = HeaderValue::from_str(&format!("Bearer {token}")) {
             headers.insert(AUTHORIZATION, v);
@@ -232,10 +233,7 @@ mod tests {
         .unwrap();
         assert_eq!(c.realm, "https://registry.example/v2/token");
         assert_eq!(c.service.as_deref(), Some("registry.example"));
-        assert_eq!(
-            c.scope.as_deref(),
-            Some("repository:foo/bar:pull,push")
-        );
+        assert_eq!(c.scope.as_deref(), Some("repository:foo/bar:pull,push"));
         assert_eq!(
             pull_scope("foo/bar", c.scope.as_deref()),
             "repository:foo/bar:pull"

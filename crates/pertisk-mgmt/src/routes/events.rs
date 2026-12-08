@@ -44,10 +44,7 @@ fn hello_event() -> MgmtEvent {
     }
 }
 
-async fn read_ws_auth(
-    state: &AppState,
-    rx: &mut SplitStream<WebSocket>,
-) -> Result<(), AppError> {
+async fn read_ws_auth(state: &AppState, rx: &mut SplitStream<WebSocket>) -> Result<(), AppError> {
     let first = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match rx.next().await {

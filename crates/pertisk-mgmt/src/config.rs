@@ -153,8 +153,8 @@ impl Config {
             .unwrap_or_default()
             .trim()
             .to_string();
-        let image_registry_password = std::env::var("MGMT_IMAGE_REGISTRY_PASSWORD")
-            .unwrap_or_default();
+        let image_registry_password =
+            std::env::var("MGMT_IMAGE_REGISTRY_PASSWORD").unwrap_or_default();
         let metrics_token = std::env::var("MGMT_METRICS_TOKEN")
             .ok()
             .filter(|s| !s.is_empty());
@@ -415,7 +415,13 @@ fn resolve_helm_chart_repo() -> String {
 fn resolve_image_registry() -> String {
     std::env::var("MGMT_IMAGE_REGISTRY")
         .ok()
-        .map(|s| s.trim().trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_string())
+        .map(|s| {
+            s.trim()
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .trim_end_matches('/')
+                .to_string()
+        })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_IMAGE_REGISTRY.to_string())
 }

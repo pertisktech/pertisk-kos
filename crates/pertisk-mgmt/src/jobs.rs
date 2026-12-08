@@ -311,9 +311,7 @@ pub(crate) fn pick_guest_gateway(
         return v.to_string();
     }
     let is_alive = |ip: &str| alive.iter().any(|a| a == ip);
-    let last_octet = |ip: &str| -> Option<u8> {
-        ip.split('.').nth(3)?.parse().ok()
-    };
+    let last_octet = |ip: &str| -> Option<u8> { ip.split('.').nth(3)?.parse().ok() };
     for a in alive {
         match last_octet(a) {
             Some(1) | Some(254) => continue,
@@ -546,8 +544,9 @@ pub(crate) async fn inventory_cluster_vips(pool: &sqlx::SqlitePool) -> Vec<Strin
 /// longer answer ping. KOS `nodes` can miss these after a failed create or a
 /// deleted cluster whose VMs were left behind.
 pub(crate) async fn hypervisor_reserved_ips(state: &AppState) -> Vec<String> {
-    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<(std::time::Instant, Vec<String>)>>> =
-        std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<
+        tokio::sync::Mutex<Option<(std::time::Instant, Vec<String>)>>,
+    > = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
     {
         let g = cache.lock().await;
@@ -658,7 +657,10 @@ pub(crate) async fn ip_is_in_use(ip: String, timeout_ms: u64) -> bool {
             )
         }
     });
-    futures::future::join_all(futs).await.into_iter().any(|hit| hit)
+    futures::future::join_all(futs)
+        .await
+        .into_iter()
+        .any(|hit| hit)
 }
 
 async fn ping_alive(ip: &str) -> bool {
@@ -725,7 +727,6 @@ pub(crate) async fn scan_subnet_for_free_ips(
     Ok(free_ips)
 }
 
-
 /// Arm64 guests on a native aarch64 PVE use API create (default arch). Cross-arch
 /// (x86 PVE + aarch64 guest) still needs `PROXMOX_ARM64_TEMPLATE` or root SSH.
 async fn apply_proxmox_arm64_create_env(
@@ -736,7 +737,13 @@ async fn apply_proxmox_arm64_create_env(
 ) -> anyhow::Result<()> {
     if matches!(
         provider.kind.as_str(),
-        "nutanix" | "ahv" | "prism" | "vsphere" | "esxi" | "pertisk-vms" | "pertisk-vm"
+        "nutanix"
+            | "ahv"
+            | "prism"
+            | "vsphere"
+            | "esxi"
+            | "pertisk-vms"
+            | "pertisk-vm"
             | "pertiskvms"
     ) {
         return Ok(());
@@ -1163,6 +1170,7 @@ async fn execute_job(state: &AppState, job: ClaimedJob) -> anyhow::Result<()> {
         "install_addon" => {
             crate::addons::run_install_job(state, cluster_id.as_deref(), &payload, &log_file).await
         }
+        "etcd_backup" => run_etcd_backup(state, cluster_id.as_deref(), &payload, &log_file).await,
         other => Err(anyhow::anyhow!("unknown job kind: {other}")),
     };
 
@@ -1274,6 +1282,7 @@ fn is_node_maintenance_job(kind: &str) -> bool {
             | "reboot_node"
             | "update_config"
             | "install_addon"
+            | "etcd_backup"
     )
 }
 
@@ -1499,7 +1508,9 @@ async fn run_create_cluster(
                         // Use IPAM's requested_ip_address to reserve specific IPs.
                         match scan_subnet_for_free_ips(&subnet, need_ips, &exclude_ips).await {
                             Ok(free_ips) if !free_ips.is_empty() => {
-                                let ips_to_use = free_ips[..std::cmp::min(need_ips as usize, free_ips.len())].to_vec();
+                                let ips_to_use = free_ips
+                                    [..std::cmp::min(need_ips as usize, free_ips.len())]
+                                    .to_vec();
                                 cmd.env("NUTANIX_STATIC_IPS", ips_to_use.join(" "));
                                 cmd.env("NUTANIX_STATIC_GATEWAY", &gw_probe.chosen);
                                 append_log(
@@ -1530,7 +1541,9 @@ async fn run_create_cluster(
                     if !has_static {
                         match scan_subnet_for_free_ips(&subnet, need_ips, &exclude_ips).await {
                             Ok(free_ips) if !free_ips.is_empty() => {
-                                let ips_to_use = free_ips[..std::cmp::min(need_ips as usize, free_ips.len())].to_vec();
+                                let ips_to_use = free_ips
+                                    [..std::cmp::min(need_ips as usize, free_ips.len())]
+                                    .to_vec();
                                 cmd.env("PERTISK_VMS_STATIC_IPS", ips_to_use.join(" "));
                                 cmd.env("PERTISK_VMS_STATIC_GATEWAY", &gw_probe.chosen);
                                 append_log(
@@ -1563,7 +1576,9 @@ async fn run_create_cluster(
                         // Scan and pass IPs to create-cluster-vms via VSPHERE_STATIC_IPS.
                         match scan_subnet_for_free_ips(&subnet, need_ips, &exclude_ips).await {
                             Ok(free_ips) if !free_ips.is_empty() => {
-                                let ips_to_use = free_ips[..std::cmp::min(need_ips as usize, free_ips.len())].to_vec();
+                                let ips_to_use = free_ips
+                                    [..std::cmp::min(need_ips as usize, free_ips.len())]
+                                    .to_vec();
                                 cmd.env("VSPHERE_STATIC_IPS", ips_to_use.join(" "));
                                 cmd.env("VSPHERE_STATIC_GATEWAY", &gw_probe.chosen);
                                 append_log(
@@ -1598,7 +1613,9 @@ async fn run_create_cluster(
                         // Scan subnet for free IPs and assign directly (avoids rejection loop when DHCP limited).
                         match scan_subnet_for_free_ips(&subnet, need_ips, &exclude_ips).await {
                             Ok(free_ips) if !free_ips.is_empty() => {
-                                let ips_to_use = free_ips[..std::cmp::min(need_ips as usize, free_ips.len())].to_vec();
+                                let ips_to_use = free_ips
+                                    [..std::cmp::min(need_ips as usize, free_ips.len())]
+                                    .to_vec();
                                 cmd.env("PROXMOX_STATIC_IPS", ips_to_use.join(" "));
                                 cmd.env("PROXMOX_STATIC_GATEWAY", &gw_probe.chosen);
                                 append_log(
@@ -1627,7 +1644,6 @@ async fn run_create_cluster(
             }
         }
     }
-
 
     if let Some(note) = apply_lab_env(&mut cmd, state, &provider.url) {
         append_log(log_path, &note)?;
@@ -3843,7 +3859,9 @@ async fn run_resize_node(
             } else if disk_requested {
                 append_log(
                     log_path,
-                    &format!("pertisk-vms disk already >= {want} GiB — will grow guest EPHEMERAL\n"),
+                    &format!(
+                        "pertisk-vms disk already >= {want} GiB — will grow guest EPHEMERAL\n"
+                    ),
                 )?;
             }
         }
@@ -3878,8 +3896,26 @@ async fn run_resize_node(
         }
 
         if cpu_mem_changed {
+            let cluster_arch: String =
+                sqlx::query_scalar("SELECT COALESCE(arch, 'amd64') FROM clusters WHERE id = ?")
+                    .bind(cid)
+                    .fetch_optional(state.pool())
+                    .await?
+                    .unwrap_or_else(|| "amd64".into());
+            let vm_arch = client.vm_config_arch(&pve_node, vmid).await.ok().flatten();
+            let cold = crate::proxmox::cold_cpu_change(&cluster_arch, vm_arch.as_deref());
+            if cold {
+                append_log(
+                    log_path,
+                    "ARM guest: stopping VM before CPU/memory change (Proxmox cannot hotplug non-x86_64 CPUs)\n",
+                )?;
+                client
+                    .stop_vm(&pve_node, vmid)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+            }
             client
-                .set_vm_hardware(&pve_node, vmid, set_cores, set_mem)
+                .set_vm_hardware(&pve_node, vmid, set_cores, set_mem, !cold)
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             append_log(log_path, "updated Proxmox CPU/memory config\n")?;
@@ -4224,6 +4260,291 @@ async fn run_reboot_node(
     if failures > 0 {
         anyhow::bail!("{failures} node(s) failed to reboot");
     }
+    Ok(())
+}
+
+struct EtcdSnapshotReport {
+    available: bool,
+    path: String,
+    size_bytes: u64,
+    revision: i64,
+    message: String,
+}
+
+fn snapshot_field<'a>(line: &'a str, key: &str, next_keys: &[&str]) -> &'a str {
+    let Some((_, rest)) = line.split_once(key) else {
+        return "";
+    };
+    let mut end = rest.len();
+    for next in next_keys {
+        if let Some(i) = rest.find(next) {
+            end = end.min(i);
+        }
+    }
+    if let Some(i) = rest.find(" — ") {
+        end = end.min(i);
+    }
+    rest[..end].trim()
+}
+
+/// Parse `pertiskctl etcd snapshot` stdout.
+/// `available=true path=/var/lib/pertisk/etcd-snapshots/snapshot-1.db size=12 revision=3 — wrote …`
+fn parse_etcd_snapshot_output(text: &str) -> Option<EtcdSnapshotReport> {
+    let line = text.lines().find(|l| l.contains("available="))?;
+    let available = snapshot_field(line, "available=", &["path="]);
+    if available.is_empty() {
+        return None;
+    }
+    Some(EtcdSnapshotReport {
+        available: available == "true",
+        path: snapshot_field(line, "path=", &["size="]).to_string(),
+        size_bytes: snapshot_field(line, "size=", &["revision="])
+            .parse()
+            .unwrap_or(0),
+        revision: snapshot_field(line, "revision=", &[]).parse().unwrap_or(0),
+        message: line
+            .split_once(" — ")
+            .map(|(_, msg)| msg.trim().to_string())
+            .unwrap_or_default(),
+    })
+}
+
+async fn mark_backup(
+    state: &AppState,
+    backup_id: &str,
+    status: &str,
+    node_id: Option<&str>,
+    node_name: Option<&str>,
+    path: Option<&str>,
+    size_bytes: i64,
+    revision: i64,
+    message: &str,
+) {
+    let now = db::now_rfc3339();
+    let _ = sqlx::query(
+        r#"UPDATE cluster_backups
+           SET status = ?, node_id = COALESCE(?, node_id), node_name = COALESCE(?, node_name),
+               path = COALESCE(?, path), size_bytes = ?, revision = ?, message = ?, updated_at = ?
+           WHERE id = ?"#,
+    )
+    .bind(status)
+    .bind(node_id)
+    .bind(node_name)
+    .bind(path)
+    .bind(size_bytes)
+    .bind(revision)
+    .bind(message)
+    .bind(&now)
+    .bind(backup_id)
+    .execute(state.pool())
+    .await;
+}
+
+/// Live etcd snapshot on one control plane. The `.db` stays on that node.
+async fn run_etcd_backup(
+    state: &AppState,
+    cluster_id: Option<&str>,
+    payload: &str,
+    log_path: &str,
+) -> anyhow::Result<()> {
+    let cid = cluster_id.ok_or_else(|| anyhow::anyhow!("cluster_id required"))?;
+    let p: serde_json::Value = serde_json::from_str(payload)?;
+    let backup_id = p
+        .get("backup_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow::anyhow!("backup_id required"))?
+        .to_string();
+    let requested = p
+        .get("node_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let row = if let Some(node_id) = requested {
+        sqlx::query_as::<_, (String, String, Option<String>, String)>(
+            "SELECT id, name, ip, role FROM nodes WHERE id = ? AND cluster_id = ?",
+        )
+        .bind(&node_id)
+        .bind(cid)
+        .fetch_optional(state.pool())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("node not found: {node_id}"))?
+    } else {
+        sqlx::query_as::<_, (String, String, Option<String>, String)>(
+            r#"SELECT id, name, ip, role FROM nodes
+               WHERE cluster_id = ? AND role = 'controlplane'
+                 AND ip IS NOT NULL AND ip != ''
+               ORDER BY CASE WHEN name LIKE '%-cp-1' THEN 0 ELSE 1 END, name ASC
+               LIMIT 1"#,
+        )
+        .bind(cid)
+        .fetch_optional(state.pool())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no control plane with an IP to snapshot"))?
+    };
+    let (node_id, name, ip, role) = row;
+    if role != "controlplane" {
+        let msg = format!("{name} is not a control plane");
+        mark_backup(
+            state,
+            &backup_id,
+            "failed",
+            Some(&node_id),
+            Some(&name),
+            None,
+            0,
+            0,
+            &msg,
+        )
+        .await;
+        anyhow::bail!(msg);
+    }
+    let Some(ip) = ip.filter(|s| !s.trim().is_empty()) else {
+        let msg = format!("{name} has no IP");
+        mark_backup(
+            state,
+            &backup_id,
+            "failed",
+            Some(&node_id),
+            Some(&name),
+            None,
+            0,
+            0,
+            &msg,
+        )
+        .await;
+        anyhow::bail!(msg);
+    };
+    if !state.cfg().pertiskctl.exists() {
+        let msg = format!(
+            "pertiskctl not found at {}",
+            state.cfg().pertiskctl.display()
+        );
+        mark_backup(
+            state,
+            &backup_id,
+            "failed",
+            Some(&node_id),
+            Some(&name),
+            None,
+            0,
+            0,
+            &msg,
+        )
+        .await;
+        anyhow::bail!(msg);
+    }
+
+    mark_backup(
+        state,
+        &backup_id,
+        "running",
+        Some(&node_id),
+        Some(&name),
+        None,
+        0,
+        0,
+        "taking etcd snapshot",
+    )
+    .await;
+    append_log(
+        log_path,
+        &format!("etcd snapshot on {name} ({ip}) via pertiskctl\n"),
+    )?;
+
+    let endpoint = format!("{ip}:50000");
+    let run = Command::new(&state.cfg().pertiskctl)
+        .args(["-e", &endpoint, "etcd", "snapshot"])
+        .output();
+    let out = match tokio::time::timeout(std::time::Duration::from_secs(90), run).await {
+        Ok(Ok(o)) => o,
+        Ok(Err(err)) => {
+            let msg = format!("pertiskctl: {err}");
+            mark_backup(
+                state,
+                &backup_id,
+                "failed",
+                Some(&node_id),
+                Some(&name),
+                None,
+                0,
+                0,
+                &msg,
+            )
+            .await;
+            anyhow::bail!(msg);
+        }
+        Err(_) => {
+            let msg = "etcd snapshot timed out after 90s".to_string();
+            mark_backup(
+                state,
+                &backup_id,
+                "failed",
+                Some(&node_id),
+                Some(&name),
+                None,
+                0,
+                0,
+                &msg,
+            )
+            .await;
+            anyhow::bail!(msg);
+        }
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    append_log(log_path, &text)?;
+    if !text.ends_with('\n') {
+        append_log(log_path, "\n")?;
+    }
+    let report = parse_etcd_snapshot_output(&text);
+    let ok = out.status.success()
+        && report
+            .as_ref()
+            .is_some_and(|r| r.available && !r.path.is_empty());
+    if !ok {
+        let msg = report
+            .as_ref()
+            .map(|r| r.message.clone())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| format!("etcd snapshot failed (exit {})", out.status));
+        mark_backup(
+            state,
+            &backup_id,
+            "failed",
+            Some(&node_id),
+            Some(&name),
+            None,
+            0,
+            0,
+            &msg,
+        )
+        .await;
+        anyhow::bail!(msg);
+    }
+    let report = report.expect("checked");
+    append_log(
+        log_path,
+        &format!(
+            "snapshot on {name}: {} ({} bytes, revision {})\n",
+            report.path, report.size_bytes, report.revision
+        ),
+    )?;
+    mark_backup(
+        state,
+        &backup_id,
+        "succeeded",
+        Some(&node_id),
+        Some(&name),
+        Some(&report.path),
+        report.size_bytes as i64,
+        report.revision,
+        &report.message,
+    )
+    .await;
     Ok(())
 }
 
@@ -5197,7 +5518,10 @@ async fn wait_guest_after_os_reboot(
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
 
-    anyhow::bail!("{}", os_reboot_timeout_message(state, cluster_id, name, &live_ip).await)
+    anyhow::bail!(
+        "{}",
+        os_reboot_timeout_message(state, cluster_id, name, &live_ip).await
+    )
 }
 
 async fn os_reboot_timeout_message(
@@ -5206,11 +5530,12 @@ async fn os_reboot_timeout_message(
     name: &str,
     live_ip: &str,
 ) -> String {
-    let arch: String = sqlx::query_scalar("SELECT COALESCE(arch, 'amd64') FROM clusters WHERE id = ?")
-        .bind(cluster_id)
-        .fetch_one(state.pool())
-        .await
-        .unwrap_or_else(|_| "amd64".into());
+    let arch: String =
+        sqlx::query_scalar("SELECT COALESCE(arch, 'amd64') FROM clusters WHERE id = ?")
+            .bind(cluster_id)
+            .fetch_one(state.pool())
+            .await
+            .unwrap_or_else(|_| "amd64".into());
     let kind = provider_row_for_cluster(state, cluster_id)
         .await
         .map(|p| p.kind)
@@ -6226,10 +6551,7 @@ mod tests {
 
     #[test]
     fn guest_gateway_sync_fallback_is_subnet_dot1() {
-        assert_eq!(
-            guest_gateway_for_subnet("10.1.1.0/24", &[]),
-            "10.1.1.1"
-        );
+        assert_eq!(guest_gateway_for_subnet("10.1.1.0/24", &[]), "10.1.1.1");
     }
 
     #[test]
@@ -6273,14 +6595,31 @@ mod tests {
     }
 
     #[test]
+    fn parses_etcd_snapshot_line() {
+        let ok = parse_etcd_snapshot_output(
+            "available=true path=/var/lib/pertisk/etcd-snapshots/snapshot-1.db size=456 revision=789 — wrote 456 bytes (revision=789)\n",
+        )
+        .unwrap();
+        assert!(ok.available);
+        assert_eq!(ok.path, "/var/lib/pertisk/etcd-snapshots/snapshot-1.db");
+        assert_eq!(ok.size_bytes, 456);
+        assert_eq!(ok.revision, 789);
+        assert!(ok.message.contains("wrote 456"));
+
+        let empty_path = parse_etcd_snapshot_output(
+            "available=false path= size=0 revision=0 — etcd snapshot failed: no leader\n",
+        )
+        .unwrap();
+        assert!(!empty_path.available);
+        assert!(empty_path.path.is_empty());
+        assert_eq!(empty_path.message, "etcd snapshot failed: no leader");
+        assert!(parse_etcd_snapshot_output("not a snapshot").is_none());
+    }
+
+    #[test]
     fn pick_guest_gateway_env_override_wins() {
         assert_eq!(
-            pick_guest_gateway(
-                "10.1.1.0/24",
-                Some("10.1.1.9"),
-                &["10.1.1.1".into()],
-                &[]
-            ),
+            pick_guest_gateway("10.1.1.0/24", Some("10.1.1.9"), &["10.1.1.1".into()], &[]),
             "10.1.1.9"
         );
     }

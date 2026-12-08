@@ -170,7 +170,11 @@ async fn run_fetch(state: &AppState, req: &FetchRequest) -> anyhow::Result<Strin
     let client = download_client()?;
     let mut saved = Vec::new();
     for asset in &assets {
-        note(format!("downloading {} ({})", asset.name, format_bytes(asset.size)));
+        note(format!(
+            "downloading {} ({})",
+            asset.name,
+            format_bytes(asset.size)
+        ));
         let tmp = download_asset(&client, asset).await?;
         let lower = asset.name.to_ascii_lowercase();
         if lower.ends_with(".qcow2") {
@@ -247,7 +251,11 @@ async fn download_asset(client: &reqwest::Client, asset: &ReleaseAsset) -> anyho
         sanitize_tmp(&asset.name)
     ));
     let mut file = tokio::fs::File::create(&tmp).await?;
-    while let Some(chunk) = resp.chunk().await.with_context(|| format!("read {}", asset.name))? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .with_context(|| format!("read {}", asset.name))?
+    {
         tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
     }
     tokio::io::AsyncWriteExt::flush(&mut file).await?;
@@ -364,10 +372,7 @@ fn assets_from_release(item: &Value) -> Vec<ReleaseAsset> {
         .unwrap_or_default()
 }
 
-async fn github_get(
-    http: &reqwest::Client,
-    url: &str,
-) -> anyhow::Result<reqwest::Response> {
+async fn github_get(http: &reqwest::Client, url: &str) -> anyhow::Result<reqwest::Response> {
     let mut req = http
         .get(url)
         .header("User-Agent", "pertisk-mgmt")
@@ -406,8 +411,7 @@ fn github_token() -> Option<String> {
 }
 
 fn release_repo() -> anyhow::Result<String> {
-    let repo =
-        std::env::var("PERTISK_RELEASE_REPO").unwrap_or_else(|_| DEFAULT_REPO.to_string());
+    let repo = std::env::var("PERTISK_RELEASE_REPO").unwrap_or_else(|_| DEFAULT_REPO.to_string());
     let repo = repo.trim().trim_end_matches('/').to_string();
     let mut parts = repo.split('/');
     let owner = parts.next().unwrap_or("");
@@ -468,7 +472,10 @@ fn asset_wanted(name: &str, version: &str, arches: &[String], image: bool, bundl
     if !name_has_version(&n, version) {
         return false;
     }
-    if !arches.iter().any(|arch| n.contains(&arch.to_ascii_lowercase())) {
+    if !arches
+        .iter()
+        .any(|arch| n.contains(&arch.to_ascii_lowercase()))
+    {
         return false;
     }
     (image && n.starts_with("pertisk-cloud-") && n.ends_with(".qcow2"))

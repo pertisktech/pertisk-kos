@@ -966,12 +966,7 @@ impl VsphereClient {
         let vms = self.list_vms().await.unwrap_or_default();
         let futs = vms.into_iter().map(|vm| {
             let this = self.clone();
-            async move {
-                this.vm_guest_ipv4(&vm.name)
-                    .await
-                    .ok()
-                    .flatten()
-            }
+            async move { this.vm_guest_ipv4(&vm.name).await.ok().flatten() }
         });
         let mut ips: Vec<String> = futures::future::join_all(futs)
             .await

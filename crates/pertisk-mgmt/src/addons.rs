@@ -326,7 +326,8 @@ const KOS_SCALER_FIELDS: &[AddonField] = &[
         required: true,
         placeholder: "admin",
         options: None,
-        help: "pertisk-mgmt operator or admin. pertisk-kos-scaler refreshes JWTs from this account.",
+        help:
+            "pertisk-mgmt operator or admin. pertisk-kos-scaler refreshes JWTs from this account.",
     },
     AddonField {
         name: "password",
@@ -1653,9 +1654,7 @@ pub fn validate_pertisk_cd(
     if require_database_url && cfg.database_url.trim().is_empty() {
         errors.push("database URL is required".into());
     }
-    if !cfg.database_url.trim().is_empty()
-        && !cfg.database_url.trim().starts_with("postgres")
-    {
+    if !cfg.database_url.trim().is_empty() && !cfg.database_url.trim().starts_with("postgres") {
         errors.push("database URL must start with postgres:// or postgresql://".into());
     }
     if cfg.admin_email.trim().is_empty() {
@@ -1784,7 +1783,11 @@ fn runner_executor(raw: &str) -> String {
 }
 
 fn runner_replicas(n: i64) -> i64 {
-    if (1..=32).contains(&n) { n } else { 1 }
+    if (1..=32).contains(&n) {
+        n
+    } else {
+        1
+    }
 }
 
 pub fn parse_pertisk_runner_stored(v: &Value) -> PertiskRunnerConfig {
@@ -1822,7 +1825,10 @@ pub fn public_pertisk_runner_config(cfg: &PertiskRunnerConfig, registry: &str) -
     })
 }
 
-pub fn validate_pertisk_runner(cfg: &PertiskRunnerConfig, require_token: bool) -> Result<(), Vec<String>> {
+pub fn validate_pertisk_runner(
+    cfg: &PertiskRunnerConfig,
+    require_token: bool,
+) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
     let url = cfg.api_url.trim();
     if url.is_empty() {
@@ -1979,14 +1985,8 @@ async fn resolve_ingress_image_tag(
         return Ok(tag);
     }
 
-    match crate::registry_client::fetch_manifest(
-        registry,
-        INGRESS_IMAGE_REPO,
-        &tag,
-        user,
-        password,
-    )
-    .await
+    match crate::registry_client::fetch_manifest(registry, INGRESS_IMAGE_REPO, &tag, user, password)
+        .await
     {
         Ok(body) => {
             if body.get("manifests").and_then(|v| v.as_array()).is_some() {
@@ -3177,14 +3177,12 @@ async fn live_pertisk_runner(kc: &Path) -> Value {
     .await
     .ok()
     .flatten();
-    let ready = deploy.as_ref().and_then(|v| {
-        v.pointer("/status/readyReplicas")
-            .and_then(|n| n.as_u64())
-    });
-    let desired = deploy.as_ref().and_then(|v| {
-        v.pointer("/spec/replicas")
-            .and_then(|n| n.as_u64())
-    });
+    let ready = deploy
+        .as_ref()
+        .and_then(|v| v.pointer("/status/readyReplicas").and_then(|n| n.as_u64()));
+    let desired = deploy
+        .as_ref()
+        .and_then(|v| v.pointer("/spec/replicas").and_then(|n| n.as_u64()));
     json!({
         "installed": deploy.as_ref().map(deploy_ready).unwrap_or(false),
         "partial": deploy.is_some(),
@@ -3562,14 +3560,12 @@ async fn load_row(state: &AppState, cluster_id: &str, addon: &str) -> ApiResult<
     .fetch_optional(state.pool())
     .await?;
     if legacy.is_some() {
-        sqlx::query(
-            "UPDATE cluster_addons SET addon = ? WHERE cluster_id = ? AND addon = ?",
-        )
-        .bind(KOS_SCALER_ID)
-        .bind(cluster_id)
-        .bind(KOS_SCALER_ID_LEGACY)
-        .execute(state.pool())
-        .await?;
+        sqlx::query("UPDATE cluster_addons SET addon = ? WHERE cluster_id = ? AND addon = ?")
+            .bind(KOS_SCALER_ID)
+            .bind(cluster_id)
+            .bind(KOS_SCALER_ID_LEGACY)
+            .execute(state.pool())
+            .await?;
     }
     Ok(legacy)
 }
@@ -3972,10 +3968,8 @@ pub async fn summarize_one(
                 if let Err(e) = validate_ingress(&cfg, need_pw) {
                     errors.extend(e);
                 }
-                public_config = public_ingress_config_with_registry(
-                    &cfg,
-                    state.cfg().image_registry.as_str(),
-                );
+                public_config =
+                    public_ingress_config_with_registry(&cfg, state.cfg().image_registry.as_str());
             }
             KOS_SCALER_ID => {
                 let mut cfg = parse_kos_scaler_stored(body);
@@ -4537,10 +4531,8 @@ pub async fn upsert_install(
             if !cfg.registry_password.trim().is_empty() {
                 secrets.registry_password = cfg.registry_password.trim().to_string();
             }
-            let public = public_ingress_config_with_registry(
-                &cfg,
-                state.cfg().image_registry.as_str(),
-            );
+            let public =
+                public_ingress_config_with_registry(&cfg, state.cfg().image_registry.as_str());
             let enc = if secrets.admin_password.trim().is_empty()
                 && secrets.registry_password.trim().is_empty()
             {
@@ -4651,8 +4643,7 @@ pub async fn upsert_install(
             if secrets.admin_password.trim().is_empty() {
                 return Err(AppError::bad("admin password is required"));
             }
-            let public =
-                public_pertisk_cd_config(&cfg, state.cfg().image_registry.as_str());
+            let public = public_pertisk_cd_config(&cfg, state.cfg().image_registry.as_str());
             let enc = crypto::encrypt(
                 &state.cfg().secret_key,
                 &encode_pertisk_cd_secrets(&secrets),
@@ -4703,9 +4694,9 @@ pub async fn upsert_install(
             if token.trim().is_empty() {
                 return Err(AppError::bad("runner token is required"));
             }
-            let public =
-                public_pertisk_runner_config(&cfg, state.cfg().image_registry.as_str());
-            let enc = crypto::encrypt(&state.cfg().secret_key, token.trim()).map_err(AppError::Anyhow)?;
+            let public = public_pertisk_runner_config(&cfg, state.cfg().image_registry.as_str());
+            let enc =
+                crypto::encrypt(&state.cfg().secret_key, token.trim()).map_err(AppError::Anyhow)?;
             sqlx::query(
                 r#"INSERT INTO cluster_addons
                      (cluster_id, addon, status, config_json, secrets_enc, error, installed_at, updated_at)
@@ -4890,7 +4881,9 @@ pub async fn run_install_job(
                 _ => anyhow::bail!("pertisk-cd secrets are not stored"),
             };
             if secrets.database_url.trim().is_empty() || secrets.admin_password.trim().is_empty() {
-                anyhow::bail!("pertisk-cd database URL or admin password is not stored; update the add-on")
+                anyhow::bail!(
+                    "pertisk-cd database URL or admin password is not stored; update the add-on"
+                )
             }
             install_pertisk_cd(state, cid, &kc, log_path, &stored, &secrets).await
         }
@@ -5234,12 +5227,11 @@ async fn install_pertisk_cd(
     cfg.git_token = secrets.git_token.clone();
     validate_pertisk_cd(&cfg, true, true).map_err(|e| anyhow::anyhow!(e.join("; ")))?;
     let registry = state.cfg().image_registry.as_str();
-    let cluster_name: String =
-        sqlx::query_scalar("SELECT name FROM clusters WHERE id = ?")
-            .bind(cluster_id)
-            .fetch_optional(state.pool())
-            .await?
-            .unwrap_or_default();
+    let cluster_name: String = sqlx::query_scalar("SELECT name FROM clusters WHERE id = ?")
+        .bind(cluster_id)
+        .fetch_optional(state.pool())
+        .await?
+        .unwrap_or_default();
     let (reg_user, reg_password) = resolve_registry_pull_creds(state, "", "");
     let use_pull_secret = !reg_user.is_empty() && !reg_password.is_empty();
     if use_pull_secret {
@@ -5321,9 +5313,7 @@ async fn install_pertisk_cd(
     crate::jobs::append_log(log_path, &out)?;
     if use_pull_secret {
         // pertisk-cd chart does not template imagePullSecrets; attach via ServiceAccount.
-        let patch = format!(
-            r#"{{"imagePullSecrets":[{{"name":"{PERTISK_CD_PULL_SECRET}"}}]}}"#
-        );
+        let patch = format!(r#"{{"imagePullSecrets":[{{"name":"{PERTISK_CD_PULL_SECRET}"}}]}}"#);
         match kubectl_ok(
             kc,
             &[
@@ -5380,21 +5370,13 @@ async fn install_ingress(
     let cfg = parse_ingress_stored(stored);
     validate_ingress(&cfg, false).map_err(|e| anyhow::anyhow!("{}", e.join("; ")))?;
     let gateway_api = gateway_api_available(kc).await;
-    let (reg_user, reg_password) = resolve_registry_pull_creds(
-        state,
-        &cfg.registry_user,
-        secrets.registry_password.trim(),
-    );
+    let (reg_user, reg_password) =
+        resolve_registry_pull_creds(state, &cfg.registry_user, secrets.registry_password.trim());
     let use_pull_secret = !reg_user.is_empty() && !reg_password.is_empty();
     let registry = state.cfg().image_registry.as_str();
-    let resolved_tag = resolve_ingress_image_tag(
-        registry,
-        &cfg.image_tag,
-        &arch,
-        &reg_user,
-        &reg_password,
-    )
-    .await?;
+    let resolved_tag =
+        resolve_ingress_image_tag(registry, &cfg.image_tag, &arch, &reg_user, &reg_password)
+            .await?;
     let admin_pw = secrets.admin_password.trim();
     let values = ingress_helm_values(
         &cfg,
@@ -6016,8 +5998,12 @@ mod tests {
         assert_eq!(public["api_url"], "https://git.example.com");
         assert_eq!(public["executor"], "shell");
         assert_eq!(public["replicas"], 1);
-        assert_eq!(public["image"], "registry.example/pertisk-gits/runner:0.1.91");
-        let values = pertisk_runner_helm_values(&cfg, "ptr_secret", "registry.example", "amd64", false);
+        assert_eq!(
+            public["image"],
+            "registry.example/pertisk-gits/runner:0.1.91"
+        );
+        let values =
+            pertisk_runner_helm_values(&cfg, "ptr_secret", "registry.example", "amd64", false);
         assert_eq!(values["runnerToken"], "ptr_secret");
         assert_eq!(values["dockerSock"]["enabled"], true);
         assert_eq!(values["autoscaling"]["enabled"], false);
@@ -6300,7 +6286,10 @@ mod tests {
         assert_eq!(v4["service"]["ipFamilies"][0], "IPv4");
         assert_eq!(v4["gatewayApi"]["enabled"], false);
         assert_eq!(v4["adminIngress"]["enabled"], false);
-        assert_eq!(v4["imagePullSecrets"][0]["name"], "pertisk-ingress-registry");
+        assert_eq!(
+            v4["imagePullSecrets"][0]["name"],
+            "pertisk-ingress-registry"
+        );
         assert!(v4.get("auth").is_none());
 
         let dual = ingress_helm_values(
