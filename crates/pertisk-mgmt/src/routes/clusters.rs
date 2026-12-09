@@ -147,6 +147,9 @@ struct CreateCluster {
     /// Cluster name to copy add-on configs from. Defaults to this cluster's name.
     #[serde(default)]
     addon_preset: Option<String>,
+    /// Manual app backup to reinstall after this cluster is ready. Wins over `reuse_addons`.
+    #[serde(default)]
+    app_backup_id: Option<String>,
 }
 
 fn one() -> i64 {
@@ -675,7 +678,16 @@ async fn create(
     .await
     .map_err(|e| map_cluster_insert_err(e, name))?;
 
-    if body.reuse_addons {
+    if let Some(backup_id) = body
+        .app_backup_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        crate::addons::restore_app_backup(&state, &id, backup_id, &body.cni)
+            .await
+            .map_err(|e| AppError::bad(e.to_string()))?;
+    } else if body.reuse_addons {
         let from = body
             .addon_preset
             .as_deref()
@@ -1208,42 +1220,19 @@ struct UpgradeReq {
     version: String,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
-struct BackupOut {
-    id: String,
-    cluster_id: String,
-    node_id: Option<String>,
-    node_name: Option<String>,
-    status: String,
-    path: Option<String>,
-    size_bytes: i64,
-    revision: i64,
-    message: Option<String>,
-    job_id: Option<String>,
-    created_at: String,
-    updated_at: String,
+#[derive(Debug, Deserialize, Default)]
+struct BackupReq {
+    #[serde(default)]
+    name: Option<String>,
 }
 
 async fn list_backups(
     State(state): State<AppState>,
     CurrentUser(_): CurrentUser,
     Path(id): Path<String>,
-) -> ApiResult<Json<Vec<BackupOut>>> {
-    let rows = sqlx::query_as::<_, BackupOut>(
-        r#"SELECT id, cluster_id, node_id, node_name, status, path, size_bytes, revision,
-                  message, job_id, created_at, updated_at
-           FROM cluster_backups WHERE cluster_id = ? ORDER BY created_at DESC LIMIT 50"#,
-    )
-    .bind(&id)
-    .fetch_all(state.pool())
-    .await?;
-    Ok(Json(rows))
-}
-
-#[derive(Debug, Deserialize, Default)]
-struct BackupReq {
-    #[serde(default)]
-    node_id: Option<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let data = crate::addons::list_app_backups(&state, Some(&id)).await?;
+    Ok(Json(serde_json::json!({ "data": data })))
 }
 
 async fn create_backup(
@@ -1253,98 +1242,17 @@ async fn create_backup(
     Json(body): Json<BackupReq>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_mutate(&user)?;
-    let cluster_exists: Option<String> = sqlx::query_scalar("SELECT id FROM clusters WHERE id = ?")
-        .bind(&id)
-        .fetch_optional(state.pool())
-        .await?;
-    if cluster_exists.is_none() {
-        return Err(AppError::NotFound);
-    }
-    let node_id = body.node_id.filter(|s| !s.trim().is_empty());
-    if let Some(nid) = &node_id {
-        let role: Option<String> =
-            sqlx::query_scalar("SELECT role FROM nodes WHERE id = ? AND cluster_id = ?")
-                .bind(nid)
-                .bind(&id)
-                .fetch_optional(state.pool())
-                .await?;
-        match role.as_deref() {
-            Some("controlplane") => {}
-            Some(_) => return Err(AppError::bad("etcd backup runs on a control plane")),
-            None => return Err(AppError::NotFound),
-        }
-    } else {
-        let ready: Option<String> = sqlx::query_scalar(
-            r#"SELECT id FROM nodes
-               WHERE cluster_id = ? AND role = 'controlplane'
-                 AND ip IS NOT NULL AND ip != ''
-               LIMIT 1"#,
-        )
-        .bind(&id)
-        .fetch_optional(state.pool())
-        .await?;
-        if ready.is_none() {
-            return Err(AppError::bad("no control plane with an IP to snapshot"));
-        }
-    }
-
-    let backup_id = Uuid::new_v4().to_string();
-    let now = db::now_rfc3339();
-    sqlx::query(
-        r#"INSERT INTO cluster_backups
-           (id, cluster_id, node_id, status, created_at, updated_at)
-           VALUES (?, ?, ?, 'queued', ?, ?)"#,
-    )
-    .bind(&backup_id)
-    .bind(&id)
-    .bind(&node_id)
-    .bind(&now)
-    .bind(&now)
-    .execute(state.pool())
-    .await?;
-
-    let job_id = match jobs::enqueue(
-        &state,
-        Some(&id),
-        "etcd_backup",
-        serde_json::json!({
-            "backup_id": backup_id,
-            "node_id": node_id,
-        }),
-    )
-    .await
-    {
-        Ok(job_id) => job_id,
-        Err(err) => {
-            let _ = sqlx::query(
-                "UPDATE cluster_backups SET status = 'failed', message = ?, updated_at = ? WHERE id = ?",
-            )
-            .bind(err.to_string())
-            .bind(db::now_rfc3339())
-            .bind(&backup_id)
-            .execute(state.pool())
-            .await;
-            return Err(AppError::Anyhow(err));
-        }
-    };
-    sqlx::query("UPDATE cluster_backups SET job_id = ?, updated_at = ? WHERE id = ?")
-        .bind(&job_id)
-        .bind(db::now_rfc3339())
-        .bind(&backup_id)
-        .execute(state.pool())
-        .await?;
+    let backup = crate::addons::create_app_backup(&state, &id, body.name.as_deref()).await?;
+    let backup_id = backup.get("id").and_then(|v| v.as_str()).unwrap_or("");
     audit(
         state.pool(),
         Some(&user.id),
-        "cluster.backup",
+        "cluster.app_backup",
         Some(&id),
-        Some(&backup_id),
+        Some(backup_id),
     )
     .await;
-    Ok(Json(serde_json::json!({
-        "job_id": job_id,
-        "backup_id": backup_id,
-    })))
+    Ok(Json(backup))
 }
 
 async fn upgrade(

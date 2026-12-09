@@ -3715,6 +3715,199 @@ pub async fn list_presets(state: &AppState) -> ApiResult<Vec<Value>> {
         .collect())
 }
 
+fn addon_label(id: &str) -> String {
+    catalog_entry(id)
+        .ok()
+        .map(|e| e.name.to_string())
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// Point-in-time copy of this cluster's installed apps. A new cluster can reinstall them.
+pub async fn create_app_backup(
+    state: &AppState,
+    cluster_id: &str,
+    name: Option<&str>,
+) -> ApiResult<Value> {
+    let cluster_name: Option<String> = sqlx::query_scalar("SELECT name FROM clusters WHERE id = ?")
+        .bind(cluster_id)
+        .fetch_optional(state.pool())
+        .await?;
+    let Some(cluster_name) = cluster_name.filter(|s| !s.trim().is_empty()) else {
+        return Err(AppError::NotFound);
+    };
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        r#"SELECT addon, config_json, secrets_enc
+           FROM cluster_addons
+           WHERE cluster_id = ? AND status = 'installed'"#,
+    )
+    .bind(cluster_id)
+    .fetch_all(state.pool())
+    .await?;
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter(|(_, cfg, _)| !config_is_empty(cfg))
+        .collect();
+    if rows.is_empty() {
+        return Err(AppError::bad(
+            "no installed apps to back up — install an app first",
+        ));
+    }
+    let backup_id = uuid::Uuid::new_v4().to_string();
+    let now = db::now_rfc3339();
+    let backup_name = name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(80).collect::<String>())
+        .unwrap_or_else(|| format!("{cluster_name} apps"));
+    let mut tx = state.pool().begin().await?;
+    sqlx::query(
+        r#"INSERT INTO app_backups (id, name, source_cluster_id, source_cluster_name, created_at)
+           VALUES (?, ?, ?, ?, ?)"#,
+    )
+    .bind(&backup_id)
+    .bind(&backup_name)
+    .bind(cluster_id)
+    .bind(&cluster_name)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await?;
+    let mut addons = Vec::new();
+    for (addon, config_json, secrets_enc) in &rows {
+        sqlx::query(
+            r#"INSERT INTO app_backup_items (backup_id, addon, config_json, secrets_enc)
+               VALUES (?, ?, ?, ?)"#,
+        )
+        .bind(&backup_id)
+        .bind(addon)
+        .bind(config_json)
+        .bind(secrets_enc.as_deref())
+        .execute(&mut *tx)
+        .await?;
+        addons.push(json!({ "id": addon, "name": addon_label(addon) }));
+    }
+    tx.commit().await?;
+    Ok(json!({
+        "id": backup_id,
+        "name": backup_name,
+        "source_cluster_id": cluster_id,
+        "source_cluster_name": cluster_name,
+        "created_at": now,
+        "addons": addons,
+    }))
+}
+
+/// Saved app backups. `source_cluster_id` limits the list to backups taken from that cluster.
+pub async fn list_app_backups(
+    state: &AppState,
+    source_cluster_id: Option<&str>,
+) -> ApiResult<Vec<Value>> {
+    let backups: Vec<(String, String, Option<String>, String, String)> =
+        if let Some(cid) = source_cluster_id {
+            sqlx::query_as(
+                r#"SELECT id, name, source_cluster_id, source_cluster_name, created_at
+               FROM app_backups WHERE source_cluster_id = ?
+               ORDER BY created_at DESC LIMIT 50"#,
+            )
+            .bind(cid)
+            .fetch_all(state.pool())
+            .await?
+        } else {
+            sqlx::query_as(
+                r#"SELECT id, name, source_cluster_id, source_cluster_name, created_at
+               FROM app_backups
+               ORDER BY created_at DESC LIMIT 100"#,
+            )
+            .fetch_all(state.pool())
+            .await?
+        };
+    let mut out = Vec::with_capacity(backups.len());
+    for (id, name, source_id, source_name, created_at) in backups {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT addon FROM app_backup_items WHERE backup_id = ? ORDER BY addon",
+        )
+        .bind(&id)
+        .fetch_all(state.pool())
+        .await?;
+        let addons: Vec<Value> = ids
+            .iter()
+            .map(|addon| json!({ "id": addon, "name": addon_label(addon) }))
+            .collect();
+        out.push(json!({
+            "id": id,
+            "name": name,
+            "source_cluster_id": source_id,
+            "source_cluster_name": source_name,
+            "created_at": created_at,
+            "addons": addons,
+        }));
+    }
+    Ok(out)
+}
+
+pub async fn delete_app_backup(state: &AppState, backup_id: &str) -> ApiResult<()> {
+    let n = sqlx::query("DELETE FROM app_backups WHERE id = ?")
+        .bind(backup_id)
+        .execute(state.pool())
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Copy a manual app backup onto a cluster so create can reinstall those apps.
+pub async fn restore_app_backup(
+    state: &AppState,
+    cluster_id: &str,
+    backup_id: &str,
+    cni: &str,
+) -> anyhow::Result<Vec<String>> {
+    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM app_backups WHERE id = ?")
+        .bind(backup_id)
+        .fetch_optional(state.pool())
+        .await?;
+    if exists.is_none() {
+        anyhow::bail!("app backup not found");
+    }
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT addon, config_json, secrets_enc FROM app_backup_items WHERE backup_id = ?",
+    )
+    .bind(backup_id)
+    .fetch_all(state.pool())
+    .await?;
+    let now = db::now_rfc3339();
+    let mut restored = Vec::new();
+    for (addon, config_json, secrets_enc) in rows {
+        if config_is_empty(&config_json) || !should_restore_addon(&addon, cni) {
+            continue;
+        }
+        sqlx::query(
+            r#"INSERT INTO cluster_addons
+                 (cluster_id, addon, status, config_json, secrets_enc, error, installed_at, updated_at, want_install)
+               VALUES (?, ?, 'not_installed', ?, ?, NULL, NULL, ?, 1)
+               ON CONFLICT(cluster_id, addon) DO UPDATE SET
+                 config_json = excluded.config_json,
+                 secrets_enc = excluded.secrets_enc,
+                 want_install = 1,
+                 error = NULL,
+                 updated_at = excluded.updated_at"#,
+        )
+        .bind(cluster_id)
+        .bind(&addon)
+        .bind(&config_json)
+        .bind(secrets_enc.as_deref())
+        .bind(&now)
+        .execute(state.pool())
+        .await?;
+        restored.push(addon);
+    }
+    if restored.is_empty() {
+        anyhow::bail!("backup has no apps that apply to this cluster");
+    }
+    Ok(restored)
+}
+
 /// Copy saved add-on configs onto a new cluster. Returns restored addon ids.
 pub async fn restore_presets(
     state: &AppState,

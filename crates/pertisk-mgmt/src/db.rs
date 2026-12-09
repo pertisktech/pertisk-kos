@@ -449,6 +449,29 @@ pub async fn migrate(pool: &SqlitePool) -> anyhow::Result<()> {
     .execute(pool)
     .await;
 
+    let _ = sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS app_backups (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL,
+            source_cluster_id TEXT,
+            source_cluster_name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"#,
+    )
+    .execute(pool)
+    .await;
+    let _ = sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS app_backup_items (
+            backup_id TEXT NOT NULL REFERENCES app_backups(id) ON DELETE CASCADE,
+            addon TEXT NOT NULL,
+            config_json TEXT NOT NULL,
+            secrets_enc TEXT,
+            PRIMARY KEY (backup_id, addon)
+        )"#,
+    )
+    .execute(pool)
+    .await;
+
     Ok(())
 }
 

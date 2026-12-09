@@ -16,6 +16,11 @@ use crate::state::AppState;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/addon-presets", get(list_presets))
+        .route("/app-backups", get(list_app_backups))
+        .route(
+            "/app-backups/{id}",
+            axum::routing::delete(delete_app_backup),
+        )
         .route("/clusters/{id}/addons", get(list))
         .route("/clusters/{id}/addons/{name}", get(get_one).post(check))
         .route("/clusters/{id}/addons/{name}/check", post(check))
@@ -28,6 +33,32 @@ async fn list_presets(
 ) -> ApiResult<Json<Value>> {
     let data = addons::list_presets(&state).await?;
     Ok(Json(json!({ "data": data })))
+}
+
+async fn list_app_backups(
+    State(state): State<AppState>,
+    CurrentUser(_): CurrentUser,
+) -> ApiResult<Json<Value>> {
+    let data = addons::list_app_backups(&state, None).await?;
+    Ok(Json(json!({ "data": data })))
+}
+
+async fn delete_app_backup(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    require_mutate(&user)?;
+    addons::delete_app_backup(&state, &id).await?;
+    audit(
+        state.pool(),
+        Some(&user.id),
+        "app_backup.delete",
+        Some(&id),
+        None,
+    )
+    .await;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn cluster_exists(state: &AppState, id: &str) -> ApiResult<()> {

@@ -34,7 +34,7 @@ const TABS = [
   { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'config', label: 'Config', icon: 'edit' },
   { id: 'upgrade', label: 'Upgrade', icon: 'upgrade' },
-  { id: 'backup', label: 'Backup', icon: 'disk' },
+  { id: 'backup', label: 'App backups', icon: 'disk' },
   { id: 'jobs', label: 'Jobs', icon: 'clock' },
 ]
 
@@ -334,15 +334,6 @@ function dismissErrorBanner(key) {
   }
 }
 
-function formatBytes(n) {
-  const v = Number(n)
-  if (!Number.isFinite(v) || v <= 0) return '—'
-  if (v < 1024) return `${v} B`
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KiB`
-  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MiB`
-  return `${(v / (1024 * 1024 * 1024)).toFixed(2)} GiB`
-}
-
 function clusterCacheKey(id) {
   return `pertisk_cluster_${id}`
 }
@@ -356,7 +347,6 @@ export default function ClusterDetail() {
   const [data, setData] = useState(() => readSessionJson(clusterCacheKey(id), null))
   const [jobs, setJobs] = useState([])
   const [backups, setBackups] = useState([])
-  const [backupNodeId, setBackupNodeId] = useState('')
   const [resources, setResources] = useState(null)
   const [log, setLog] = useState('')
   const [selectedJob, setSelectedJob] = useState(null)
@@ -403,7 +393,6 @@ export default function ClusterDetail() {
     setData(readSessionJson(clusterCacheKey(id), null))
     setJobs([])
     setBackups([])
-    setBackupNodeId('')
     setLog('')
   }
 
@@ -422,7 +411,7 @@ export default function ClusterDetail() {
         api(`/clusters/${id}/backups`).catch(() => []),
       ])
       setData(d)
-      setBackups(Array.isArray(snaps) ? snaps : [])
+      setBackups(Array.isArray(snaps?.data) ? snaps.data : [])
       setResources(res)
       writeSessionJson(clusterCacheKey(id), d)
       setUpgradeVer((prev) => prev || d?.cluster?.k8s_version || '')
@@ -916,23 +905,38 @@ export default function ClusterDetail() {
   }
 
   async function backupNow() {
-    const target = cps.find((n) => n.id === backupNodeId) || cps.find((n) => n.ip?.trim())
-    const where = target ? ` on ${target.name}` : ''
     const ok = await confirm({
-      title: 'Manual backup',
-      message: `Take a live etcd snapshot${where}?\n\nThe snapshot is written on that control plane under /var/lib/pertisk/etcd-snapshots. It saves API objects, not disk volumes or the guest OS.`,
-      confirmLabel: 'Backup now',
+      title: 'Backup apps',
+      message:
+        'Save this cluster’s installed apps?\n\nA new cluster can restore this backup and reinstall the same apps, including saved tokens and passwords.',
+      confirmLabel: 'Backup apps',
       tone: 'primary',
     })
     if (!ok) return
     setBusy(true)
     setError('')
     try {
-      const res = await api(`/clusters/${id}/backups`, {
-        method: 'POST',
-        body: backupNodeId ? { node_id: backupNodeId } : {},
-      })
-      if (res?.job_id) selectJob(res.job_id)
+      await api(`/clusters/${id}/backups`, { method: 'POST', body: {} })
+      load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteBackup(backup) {
+    const ok = await confirm({
+      title: 'Delete app backup',
+      message: `Delete “${backup.name}”? New clusters will no longer be able to restore it.`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/app-backups/${backup.id}`, { method: 'DELETE' })
       load()
     } catch (err) {
       setError(err.message)
@@ -1123,9 +1127,6 @@ export default function ClusterDetail() {
     nodesWithoutIp.length === nodes.length
   const upgradeRunning = jobs.some((j) => j.kind === 'upgrade_cluster' && j.status === 'running')
   const osUpgradeRunning = jobs.some((j) => j.kind === 'upgrade_os' && j.status === 'running')
-  const backupRunning = jobs.some(
-    (j) => j.kind === 'etcd_backup' && (j.status === 'running' || j.status === 'queued'),
-  )
   const clusterArch = formatArch(c.arch)
   const osPkgsForArch = osPackages.filter((p) => formatArch(p.arch) === clusterArch)
   // Banner follows the newest job only. A later success (or in-progress job)
@@ -1839,43 +1840,19 @@ export default function ClusterDetail() {
           {tab === 'backup' && (
             <div className="tab-body upgrade-tab">
               <section className="upgrade-section">
-                <h3 className="section-label">Manual etcd backup</h3>
+                <h3 className="section-label">Backup apps</h3>
                 <p className="muted">
-                  Take a live snapshot of this cluster’s etcd on one control plane.
-                  The file stays on that node at <span className="mono-inline">/var/lib/pertisk/etcd-snapshots</span>.
-                  Copy it off the node if you need a copy outside the cluster. This does not include
-                  persistent volumes or the guest OS. Restore is still <span className="mono-inline">pertiskctl etcd restore --force</span>.
+                  Save the apps installed on this cluster, including their config and credentials.
+                  When you create a new cluster, choose this backup to reinstall those apps after the cluster is ready.
                 </p>
-                <div className="upgrade-form">
-                  <div className="field">
-                    <label>Control plane</label>
-                    <select
-                      value={backupNodeId}
-                      onChange={(e) => setBackupNodeId(e.target.value)}
-                      disabled={backupRunning || busy || cps.length === 0}
-                    >
-                      <option value="">First control plane with an IP</option>
-                      {cps.map((n) => (
-                        <option key={n.id} value={n.id} disabled={!n.ip?.trim()}>
-                          {n.name}{n.ip?.trim() ? ` · ${n.ip}` : ' · no IP'}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={backupNow}
-                    disabled={backupRunning || busy || cps.length === 0}
-                  >
-                    <Icon name="disk" size={16} /> {backupRunning ? 'Backup running…' : 'Backup now'}
-                  </button>
-                </div>
+                <button type="button" className="btn-icon" onClick={backupNow} disabled={busy}>
+                  <Icon name="disk" size={16} /> Backup apps
+                </button>
               </section>
               <section className="upgrade-section">
-                <h3 className="section-label">Snapshots</h3>
+                <h3 className="section-label">Saved backups</h3>
                 {backups.length === 0 ? (
-                  <p className="muted">No backups yet.</p>
+                  <p className="muted">No app backups yet.</p>
                 ) : (
                   <div className="table-shell">
                     <div className="table-meta">Total: {backups.length} records</div>
@@ -1883,27 +1860,28 @@ export default function ClusterDetail() {
                       <thead>
                         <tr>
                           <th>When</th>
-                          <th>Node</th>
-                          <th>Status</th>
-                          <th>Size</th>
-                          <th>Revision</th>
-                          <th>Path on node</th>
+                          <th>Name</th>
+                          <th>Apps</th>
+                          <th className="col-actions" />
                         </tr>
                       </thead>
                       <tbody>
                         {backups.map((b) => (
                           <tr key={b.id}>
                             <td>{formatDateTime(b.created_at)}</td>
-                            <td>{b.node_name || '—'}</td>
-                            <td>
-                              <span className={`badge ${b.status}`}>{b.status}</span>
-                              {b.message && b.status === 'failed' && (
-                                <div className="muted" style={{ marginTop: 4 }}>{b.message}</div>
-                              )}
+                            <td>{b.name}</td>
+                            <td>{(b.addons || []).map((a) => a.name || a.id).join(', ') || '—'}</td>
+                            <td className="col-actions">
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Delete backup"
+                                onClick={() => deleteBackup(b)}
+                                disabled={busy}
+                              >
+                                <Icon name="trash" size={16} />
+                              </button>
                             </td>
-                            <td className="mono-inline">{formatBytes(b.size_bytes)}</td>
-                            <td className="mono-inline">{b.revision || '—'}</td>
-                            <td className="mono-inline">{b.path || '—'}</td>
                           </tr>
                         ))}
                       </tbody>

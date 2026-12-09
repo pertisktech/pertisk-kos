@@ -105,8 +105,10 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
   const [images, setImages] = useState(null)
   const [form, setForm] = useState({ ...defaultForm })
   const [addonPresets, setAddonPresets] = useState([])
+  const [appBackups, setAppBackups] = useState([])
   const [reuseAddons, setReuseAddons] = useState(true)
   const [addonSource, setAddonSource] = useState('')
+  const [appBackupId, setAppBackupId] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -121,14 +123,23 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
     setImages(null)
     setForm({ ...defaultForm })
     setAddonPresets([])
+    setAppBackups([])
     setReuseAddons(true)
     setAddonSource('')
+    setAppBackupId('')
     api('/addon-presets')
       .then((r) => {
         if (!cancelled) setAddonPresets(Array.isArray(r?.data) ? r.data : [])
       })
       .catch(() => {
         if (!cancelled) setAddonPresets([])
+      })
+    api('/app-backups')
+      .then((r) => {
+        if (!cancelled) setAppBackups(Array.isArray(r?.data) ? r.data : [])
+      })
+      .catch(() => {
+        if (!cancelled) setAppBackups([])
       })
     api('/images')
       .then((c) => {
@@ -394,7 +405,13 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
     .map((a) => a.name || a.id)
     .filter(Boolean)
     .join(', ')
-  const willReuseAddons = reuseAddons && !!selectedAddonPreset
+  const selectedAppBackup = appBackups.find((b) => b.id === appBackupId) || null
+  const willRestoreBackup = !!selectedAppBackup
+  const willReuseAddons = reuseAddons && !!selectedAddonPreset && !willRestoreBackup
+  const backupAppNames = (selectedAppBackup?.addons || [])
+    .map((a) => a.name || a.id)
+    .filter(Boolean)
+    .join(', ')
 
   const providerVerify = !form.provider_id
     ? { state: 'idle', message: 'Select a provider' }
@@ -578,6 +595,7 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
       cp_vmid: Number(form.cp_vmid),
       reuse_addons: willReuseAddons,
       addon_preset: willReuseAddons ? selectedAddonPreset.cluster_name : null,
+      app_backup_id: willRestoreBackup ? selectedAppBackup.id : null,
     }
     setSaving(true)
     try {
@@ -959,6 +977,32 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
             <VerifyRow state={vmidVerify.state} label="VMID range" message={vmidVerify.message} />
             <VerifyRow state={vipVerify.state} label="VIP" message={vipVerify.message} />
           </ul>
+          {appBackups.length > 0 && (
+            <div className="field" style={{ marginTop: '1rem' }}>
+              <label>Restore apps from a backup</label>
+              <select
+                value={appBackupId}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setAppBackupId(next)
+                  if (next) setReuseAddons(false)
+                }}
+              >
+                <option value="">No app backup</option>
+                {appBackups.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} — from {b.source_cluster_name}
+                    {` — ${(b.addons || []).map((a) => a.name || a.id).join(', ')}`}
+                  </option>
+                ))}
+              </select>
+              {willRestoreBackup && backupAppNames && (
+                <p className="hint muted">
+                  After this cluster is ready, reinstall {backupAppNames}. Saved tokens and passwords come from this backup.
+                </p>
+              )}
+            </div>
+          )}
           {addonPresets.length > 0 && (
             <div className="field" style={{ marginTop: '1rem' }}>
               <Checkbox
@@ -966,8 +1010,11 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
                 checked={willReuseAddons}
                 onChange={(on) => {
                   setReuseAddons(on)
-                  if (on && !addonSource && selectedAddonPreset) {
-                    setAddonSource(selectedAddonPreset.cluster_name)
+                  if (on) {
+                    setAppBackupId('')
+                    if (!addonSource && selectedAddonPreset) {
+                      setAddonSource(selectedAddonPreset.cluster_name)
+                    }
                   }
                 }}
                 label="Reuse add-on config and reinstall after the cluster is ready"
@@ -979,6 +1026,7 @@ export default function ClusterWizard({ open, onClose, onCreated }) {
                   onChange={(e) => {
                     setAddonSource(e.target.value)
                     setReuseAddons(true)
+                    setAppBackupId('')
                   }}
                   style={{ marginTop: '0.5rem' }}
                 >
